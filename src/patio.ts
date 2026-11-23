@@ -1,7 +1,8 @@
 import {
-  BoxGeometry, BufferGeometry, CircleGeometry, Color, Euler, Float32BufferAttribute, Group,
-  IcosahedronGeometry, InstancedMesh, LatheGeometry, Matrix4, Mesh, MeshStandardMaterial,
-  PlaneGeometry, Quaternion, TorusGeometry, TubeGeometry, CatmullRomCurve3, Vector2, Vector3,
+  BoxGeometry, BufferGeometry, CircleGeometry, Color, DoubleSide, Euler,
+  Float32BufferAttribute, Group, IcosahedronGeometry, InstancedMesh, LatheGeometry, Matrix4,
+  Mesh, MeshStandardMaterial, PlaneGeometry, Quaternion, Shape, ShapeGeometry, TorusGeometry,
+  TubeGeometry, CatmullRomCurve3, Vector2, Vector3,
 } from 'three';
 import { WEB_CENTER } from './spider-web';
 import {
@@ -20,7 +21,7 @@ type Surface = {
 
 export type PatioScene = {
   readonly root: Group;
-  readonly setSway: (amount: number) => void;
+  readonly setBreeze: (time: number | null) => void;
 };
 
 /** Hero flower and its pot share this bed. The flower head sits about 1.5 units above it. */
@@ -80,11 +81,16 @@ const SURFACES = {
     fields(random) {
       const fine = tileableNoise(random, 12);
       const broad = tileableNoise(random, 4);
-      const peach = rgb('#e7c4ad');
-      const warm = rgb('#dfb397');
+      const peach = rgb('#e8c0a4');
+      const warm = rgb('#f0d2b4');
+      const shade = rgb('#c9997e');
       return {
-        albedo: (s, t) => mixRgb(peach, warm, fine(s, t) * 0.35 + broad(s, t) * 0.25),
-        relief: (s, t) => 0.45 + fine(s, t) * 0.3 + broad(s, t) * 0.15,
+        albedo: (s, t) => {
+          const blot = broad(s, t);
+          const base = mixRgb(peach, blot > 0.62 ? warm : shade, Math.abs(blot - 0.5) * 0.85);
+          return mixRgb(base, warm, fine(s, t) * 0.22);
+        },
+        relief: (s, t) => 0.38 + fine(s, t) * 0.34 + broad(s, t) * 0.22,
       };
     },
   },
@@ -119,16 +125,22 @@ const SURFACES = {
     fields(random) {
       const noise = tileableNoise(random, 8);
       const wear = tileableNoise(random, 4);
-      const clay = rgb('#c48462');
-      const worn = rgb('#a56a4e');
-      const grout = rgb('#8d735f');
+      const clay = rgb('#c47a52');
+      const worn = rgb('#8d5340');
+      const grout = rgb('#5e4a3c');
       return {
         albedo: (s, t) => {
-          const brick = Math.min(s % 0.5, 0.5 - s % 0.5, (t + (Math.floor(s * 2) % 2) * 0.08) % 0.16, 0.16 - (t + (Math.floor(s * 2) % 2) * 0.08) % 0.16);
-          if (brick < 0.012) return grout;
-          return mixRgb(clay, worn, noise(s, t) * 0.45 + wear(s, t) * 0.35);
+          const row = t + (Math.floor(s * 2) % 2) * 0.09;
+          const brick = Math.min(s % 0.5, 0.5 - s % 0.5, row % 0.18, 0.18 - row % 0.18);
+          if (brick < 0.016) return grout;
+          const chip = wear(s * 1.7, t * 1.3);
+          return mixRgb(mixRgb(clay, worn, noise(s, t) * 0.55 + chip * 0.4), grout, chip > 0.86 ? 0.35 : 0);
         },
-        relief: (s, t) => 0.55 + noise(s, t) * 0.3 - wear(s, t) * 0.12,
+        relief: (s, t) => {
+          const row = t + (Math.floor(s * 2) % 2) * 0.09;
+          const groutLine = Math.min(s % 0.5, 0.5 - s % 0.5, row % 0.18, 0.18 - row % 0.18) < 0.016;
+          return (groutLine ? 0.18 : 0.62) + noise(s, t) * 0.22 - wear(s, t) * 0.1;
+        },
       };
     },
   },
@@ -194,8 +206,10 @@ function createRepairedPot(terracottaMat: MeshStandardMaterial): Group {
   return group;
 }
 
+const breezeLeaves: { holder: Group; phase: number; amp: number; restX: number; restZ: number }[] = [];
+
 /** Places a shared modeled blade; `lift` raises the tip, then `yaw` turns the blade about the vertical. */
-function addBroadLeaf(parent: Group, blade: Mesh, scale: number, pose: { x: number; y: number; z: number; yaw: number; lift: number; pitch?: number; faceCamera?: boolean }, cast = true): void {
+function addBroadLeaf(parent: Group, blade: Mesh, scale: number, pose: { x: number; y: number; z: number; yaw: number; lift: number; pitch?: number; faceCamera?: boolean }, cast = true): Group {
   const leaf = blade.clone();
   leaf.traverse((child) => {
     if (!(child instanceof Mesh)) return;
@@ -215,24 +229,39 @@ function addBroadLeaf(parent: Group, blade: Mesh, scale: number, pose: { x: numb
   }
   holder.scale.setScalar(scale);
   parent.add(holder);
+  breezeLeaves.push({
+    holder,
+    phase: pose.yaw * 1.7 + pose.x + pose.z,
+    amp: scale > 8 ? 0.05 : 0.1,
+    restX: holder.rotation.x,
+    restZ: holder.rotation.z,
+  });
+  return holder;
 }
 
 function plantSpike(parent: Group, random: Random, origin: Vector3, scale: number): void {
   const stem = new Mesh(
     new TubeGeometry(new CatmullRomCurve3([
       new Vector3(0, 0, 0),
-      new Vector3((random() - 0.5) * 0.08, 0.45, (random() - 0.5) * 0.08),
-      new Vector3((random() - 0.5) * 0.12, 0.95, 0),
-    ]), 6, 0.012, 5, false),
-    new MeshStandardMaterial({ color: '#5d7348', roughness: 1 }),
+      new Vector3((random() - 0.5) * 0.08, 0.55, (random() - 0.5) * 0.08),
+      new Vector3((random() - 0.5) * 0.1, 1.25, 0),
+    ]), 8, 0.014, 5, false),
+    new MeshStandardMaterial({ color: '#4f6840', roughness: 1 }),
   );
-  const blossom = new MeshStandardMaterial({ color: random() > 0.5 ? '#7d68b8' : '#c46b93', roughness: 0.8 });
+  const blossom = new MeshStandardMaterial({
+    color: random() > 0.35 ? '#6a46a4' : '#c45d88',
+    roughness: 0.62,
+    emissive: '#2a1838',
+    emissiveIntensity: 0.12,
+  });
   const group = new Group();
   group.add(stem);
-  for (let i = 0; i < 7; i++) {
-    const floret = new Mesh(new IcosahedronGeometry(0.045, 0), blossom);
-    floret.scale.set(0.72, 1.28, 0.72);
-    floret.position.set((random() - 0.5) * 0.08, 0.35 + i * 0.09, (random() - 0.5) * 0.08);
+  for (let i = 0; i < 12; i++) {
+    const floret = new Mesh(new IcosahedronGeometry(0.05, 1), blossom);
+    const puff = 0.65 + random() * 0.55;
+    floret.scale.set(puff, puff * (0.75 + random() * 0.35), puff);
+    floret.position.set((random() - 0.5) * 0.09, 0.38 + i * 0.072, (random() - 0.5) * 0.09);
+    floret.castShadow = true;
     group.add(floret);
   }
   group.position.copy(origin);
@@ -269,13 +298,118 @@ function growCane(
   });
 }
 
+/** A small bowed blade shared by the wall mantle and the ground cover. */
+function ivyBlade(): BufferGeometry {
+  const shape = new Shape();
+  shape.moveTo(0, 0);
+  shape.bezierCurveTo(0.42, 0.12, 0.95, 0.02, 1.05, 0.62);
+  shape.bezierCurveTo(1.18, 1.28, 0.42, 1.82, 0, 1.96);
+  shape.bezierCurveTo(-0.42, 1.82, -1.18, 1.28, -1.05, 0.62);
+  shape.bezierCurveTo(-0.95, 0.02, -0.42, 0.12, 0, 0);
+  const geometry = new ShapeGeometry(shape, 3);
+  geometry.translate(0, -0.98, 0);
+  const position = geometry.getAttribute('position');
+  for (let index = 0; index < position.count; index += 1) {
+    const y = position.getY(index);
+    position.setZ(index, -0.18 * y * y);
+  }
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
+function openingBlocksLeaf(x: number, y: number): boolean {
+  const inDoor = Math.abs(x - 0.45) < 1.15 && y < 1.05;
+  const inWindow = Math.abs(x - 2.65) < 0.78 && Math.abs(y - 0.82) < 0.95;
+  return inDoor || inWindow;
+}
+
+/** Dense ivy on the bare upper plaster. Leaves stay off the door and the window. */
+function plantIvyMantle(parent: Group, random: Random): void {
+  const material = new MeshStandardMaterial({ color: '#8ea572', roughness: 0.78, side: DoubleSide });
+  const count = 820;
+  const ivy = new InstancedMesh(ivyBlade(), material, count);
+  const matrix = new Matrix4();
+  const quaternion = new Quaternion();
+  const spin = new Quaternion();
+  const tilt = new Quaternion();
+  const face = new Quaternion();
+  const scale = new Vector3();
+  const up = new Vector3(0, 0, 1);
+  let placed = 0;
+  const tryPlace = (x: number, y: number, z: number, normalYaw: number): boolean => {
+    if (placed >= count) return false;
+    const size = 0.2 + random() ** 2 * 0.55;
+    spin.setFromAxisAngle(up, random() * Math.PI * 2);
+    tilt.setFromAxisAngle(new Vector3(1, 0, 0), (random() - 0.35) * 1.15);
+    face.setFromEuler(new Euler((random() - 0.5) * 0.5, normalYaw, (random() - 0.5) * 0.6));
+    quaternion.copy(face).multiply(tilt).multiply(spin);
+    scale.set(size * (0.75 + random() * 0.5), size * (0.85 + random() * 0.4), size * 0.75);
+    matrix.compose(new Vector3(x, y, z), quaternion, scale);
+    ivy.setMatrixAt(placed, matrix);
+    const sunlit = random();
+    ivy.setColorAt(placed, new Color(sunlit > 0.72 ? '#c6d2a4' : sunlit > 0.35 ? '#7f9864' : '#4e6244'));
+    placed += 1;
+    return true;
+  };
+  for (let attempt = 0; placed < 560 && attempt < 4000; attempt += 1) {
+    const along = random();
+    const heightBias = random() ** 0.55;
+    const y = FLOOR_Y + 0.35 + heightBias * (COURTYARD.top - FLOOR_Y - 0.45);
+    const x = COURTYARD.x0 + 0.25 + along * (COURTYARD.x1 - COURTYARD.x0 - 0.5);
+    if (openingBlocksLeaf(x, y)) continue;
+    const outward = 0.05 + random() ** 2 * 0.42;
+    tryPlace(x, y, COURTYARD.z0 + outward, 0);
+  }
+  for (let attempt = 0; placed < 700 && attempt < 2000; attempt += 1) {
+    const z = COURTYARD.z0 + 0.4 + random() * (COURTYARD.z1 - COURTYARD.z0 - 1.2);
+    const y = FLOOR_Y + 0.5 + random() ** 0.7 * (COURTYARD.top - FLOOR_Y - 0.7);
+    tryPlace(COURTYARD.x0 + 0.05 + random() * 0.28, y, z, Math.PI / 2);
+  }
+  for (let attempt = 0; placed < count && attempt < 2400; attempt += 1) {
+    const z = COURTYARD.z0 + 0.3 + random() * (COURTYARD.z1 - COURTYARD.z0 - 0.8);
+    const y = -0.4 + random() * (COURTYARD.top + 0.2);
+    tryPlace(COURTYARD.x1 - 0.05 - random() * 0.32, y, z, -Math.PI / 2);
+  }
+  ivy.count = placed;
+  ivy.castShadow = true;
+  ivy.receiveShadow = true;
+  ivy.instanceMatrix.needsUpdate = true;
+  if (ivy.instanceColor) ivy.instanceColor.needsUpdate = true;
+  parent.add(ivy);
+}
+
+function scatterGroundCover(parent: Group, random: Random): void {
+  const material = new MeshStandardMaterial({ color: '#6d8a52', roughness: 0.9, side: DoubleSide });
+  const count = 260;
+  const cover = new InstancedMesh(ivyBlade(), material, count);
+  const matrix = new Matrix4();
+  const quaternion = new Quaternion();
+  const scale = new Vector3();
+  for (let index = 0; index < count; index += 1) {
+    const side = random() > 0.5 ? 1 : -1;
+    const x = side * (0.95 + random() * 2.15);
+    const z = -3.2 + random() * 12.5;
+    const size = 0.12 + random() * 0.16;
+    quaternion.setFromEuler(new Euler(-Math.PI / 2 + (random() - 0.5) * 0.4, random() * Math.PI * 2, 0));
+    scale.set(size, size * (0.7 + random() * 0.5), size);
+    matrix.compose(new Vector3(x, FLOOR_Y + 0.03, z), quaternion, scale);
+    cover.setMatrixAt(index, matrix);
+    cover.setColorAt(index, new Color(random() > 0.6 ? '#b7c48a' : '#5d7748'));
+  }
+  cover.receiveShadow = true;
+  cover.castShadow = true;
+  if (cover.instanceColor) cover.instanceColor.needsUpdate = true;
+  parent.add(cover);
+}
+
 export function createPatio(): PatioScene {
   const root = new Group();
 
   const bedMaterial = surfaceMaterial('path');
-  bedMaterial.roughness = 0.96;
-  bedMaterial.map?.repeat.set(9, 18);
-  bedMaterial.bumpMap?.repeat.set(9, 18);
+  bedMaterial.color.set('#a89080');
+  bedMaterial.roughness = 0.98;
+  bedMaterial.map?.repeat.set(6, 12);
+  bedMaterial.bumpMap?.repeat.set(6, 12);
   const floorSpan = {
     x: (COURTYARD.x0 + COURTYARD.x1) / 2,
     z: (COURTYARD.z0 - WALL_T / 2 + COURTYARD.z1) / 2,
@@ -287,6 +421,16 @@ export function createPatio(): PatioScene {
   floor.position.set(floorSpan.x, FLOOR_Y, floorSpan.z);
   floor.receiveShadow = true;
   root.add(floor);
+  const runnerMaterial = surfaceMaterial('path');
+  runnerMaterial.color.set('#f0c2a0');
+  runnerMaterial.roughness = 0.9;
+  runnerMaterial.map?.repeat.set(1.6, 11);
+  runnerMaterial.bumpMap?.repeat.set(1.6, 11);
+  const runner = new Mesh(new PlaneGeometry(1.85, 20.5), runnerMaterial);
+  runner.rotation.x = -Math.PI / 2;
+  runner.position.set(0.12, FLOOR_Y + 0.02, 5.4);
+  runner.receiveShadow = true;
+  root.add(runner);
   const gardenSoil = surfaceMaterial('soil');
   gardenSoil.roughness = 1;
   const addBed = (x: number, z: number, width: number, depth: number): void => {
@@ -338,20 +482,42 @@ export function createPatio(): PatioScene {
   rightWall.receiveShadow = true;
   house.add(leftWall, rightWall);
   const openingZ = COURTYARD.z0 + 0.06;
-  const arch = new Mesh(new BoxGeometry(2.05, 3.05, 0.2), new MeshStandardMaterial({ color: '#6a4638', roughness: 1 }));
-  arch.position.set(0.45, -0.62, openingZ);
-  house.add(arch);
-  const windowFrame = new Mesh(new BoxGeometry(1.28, 1.62, 0.12), trimMaterial);
-  windowFrame.position.set(2.65, 0.82, openingZ);
+  const jamb = new MeshStandardMaterial({ color: '#d8c2ae', roughness: 0.9 });
+  const doorWood = new MeshStandardMaterial({ color: '#6a4032', roughness: 0.84 });
+  const recess = new Mesh(new BoxGeometry(1.72, 2.72, 0.55), new MeshStandardMaterial({ color: '#241812', roughness: 1 }));
+  recess.position.set(0.42, -0.72, COURTYARD.z0 - 0.02);
+  const door = new Group();
+  const doorSlab = new Mesh(new BoxGeometry(1.28, 2.48, 0.08), doorWood);
+  doorSlab.castShadow = true;
+  door.add(doorSlab);
+  const panelMat = new MeshStandardMaterial({ color: '#4a2c22', roughness: 0.78 });
+  for (const panelY of [-0.55, 0.45]) {
+    const panel = new Mesh(new BoxGeometry(0.86, 0.78, 0.025), panelMat);
+    panel.position.set(0, panelY, 0.05);
+    door.add(panel);
+  }
+  door.position.set(0.95, -0.78, openingZ + 0.16);
+  door.rotation.y = -0.42;
+  const lintel = new Mesh(new BoxGeometry(2.15, 0.22, 0.28), jamb);
+  lintel.position.set(0.42, 0.72, openingZ + 0.04);
+  lintel.castShadow = true;
+  house.add(recess, door, lintel);
+  const windowFrame = new Mesh(new BoxGeometry(1.42, 1.78, 0.22), trimMaterial);
+  windowFrame.position.set(2.65, 0.82, openingZ - 0.02);
+  windowFrame.castShadow = true;
   house.add(windowFrame);
+  const windowReveal = new Mesh(new BoxGeometry(1.02, 1.32, 0.28), new MeshStandardMaterial({ color: '#f6d7a4', roughness: 0.7, emissive: '#e39a4a', emissiveIntensity: 0.35 }));
+  windowReveal.position.set(2.65, 0.82, openingZ - 0.08);
   const windowGlass = new Mesh(new PlaneGeometry(0.92, 1.22), new MeshStandardMaterial({
-    color: '#f3c98a',
-    emissive: '#e7a15a',
-    emissiveIntensity: 0.55,
-    roughness: 0.35,
+    color: '#ffe1b0',
+    emissive: '#ffb15a',
+    emissiveIntensity: 1.15,
+    roughness: 0.18,
+    transparent: true,
+    opacity: 0.92,
   }));
-  windowGlass.position.set(2.65, 0.82, openingZ + 0.22);
-  house.add(windowGlass);
+  windowGlass.position.set(2.65, 0.82, openingZ + 0.12);
+  house.add(windowReveal, windowGlass);
   const mullionV = new Mesh(new BoxGeometry(0.045, 1.22, 0.04), trimMaterial);
   mullionV.position.set(2.65, 0.82, openingZ + 0.26);
   const mullionH = new Mesh(new BoxGeometry(0.92, 0.045, 0.04), trimMaterial);
@@ -398,10 +564,16 @@ export function createPatio(): PatioScene {
     createBroadLeaf(randomStream('foreground-leaf-a'), FOREGROUND_HAIR_DENSITY),
     createBroadLeaf(randomStream('foreground-leaf-b'), FOREGROUND_HAIR_DENSITY),
   ];
-  const gardenLeaves = [
-    createBroadLeaf(randomStream('garden-leaf-a'), 0, GARDEN_LEAF),
-    createBroadLeaf(randomStream('garden-leaf-b'), 0, GARDEN_LEAF),
-  ];
+  const gardenLeaves = ['#fff4e4', '#d5e4c8', '#f3d2b4', '#e7e0cf'].map((tint, index) => {
+    const blade = createBroadLeaf(randomStream(`garden-leaf-${index}`), 0, GARDEN_LEAF);
+    const source = blade.material;
+    if (source instanceof MeshStandardMaterial) {
+      const tinted = source.clone();
+      tinted.color.set(tint);
+      blade.material = tinted;
+    }
+    return blade;
+  });
   const vineMaterial = new MeshStandardMaterial({ color: '#536947', roughness: 1 });
   const potSoil = surfaceMaterial('soil');
   const fan = (yaw: number, count = 5): CaneLeaf[] => Array.from({ length: count }, (_, index) => {
@@ -525,6 +697,8 @@ export function createPatio(): PatioScene {
   potCane(rightRim, 0.4, -0.14, -0.1, -0.8, 2.9);
   potCane(seatPot(2.35, -2.55, 0.7, 0.45), 0.55, 0.06, 0.08, 0.3, 2.6);
   potCane(seatPot(-2.2, -3.6, 0.58, -0.4), 0.46, -0.05, 0.06, -0.2, 2.2);
+  potCane(seatPot(1.22, 5.55, 0.95, 0.35), 0.62, 0.12, -0.08, 0.4, 2.8);
+  potCane(seatPot(-1.45, 6.35, 0.78, -0.5), 0.5, -0.08, -0.06, -0.25, 2.4);
 
   const leftFrame = new Group();
   leftFrame.position.copy(leftRim);
@@ -539,6 +713,28 @@ export function createPatio(): PatioScene {
 
   const canopy = new Group();
   root.add(canopy);
+  const foreground = new Group();
+  addBroadLeaf(foreground, broadLeaves[0], 6.4, { x: -1.85, y: -1.05, z: 6.55, yaw: 1.15, lift: 0.72, pitch: -0.55 });
+  addBroadLeaf(foreground, broadLeaves[1], 6.2, { x: 2.05, y: -0.95, z: 6.4, yaw: 1.95, lift: -0.62, pitch: 0.4 });
+  addBroadLeaf(foreground, gardenLeaves[1], 6.8, { x: 3.9, y: 1.55, z: 6.1, yaw: -1.15, lift: 0.4, pitch: -0.7 }, false);
+  for (const clump of [
+    { x: -2.4, y: 1.7, z: -4.15, yaw: 0.4, scale: 6.2 },
+    { x: -0.8, y: 2.15, z: -4.2, yaw: -0.2, scale: 7.1 },
+    { x: 1.15, y: 1.85, z: -4.22, yaw: 0.15, scale: 5.4 },
+    { x: 3.55, y: 1.45, z: -4.18, yaw: -0.35, scale: 6.4 },
+    { x: 4.35, y: 1.1, z: 2.4, yaw: -1.2, scale: 5.8 },
+    { x: 4.28, y: 0.35, z: 4.6, yaw: -1.05, scale: 6.6 },
+    { x: 4.15, y: 1.85, z: 5.4, yaw: -0.9, scale: 6.8 },
+    { x: 4.22, y: 0.7, z: 7.1, yaw: -1.1, scale: 7.2 },
+    { x: 3.7, y: 2.05, z: 3.2, yaw: -0.7, scale: 5.6 },
+  ]) {
+    addBroadLeaf(foreground, gardenLeaves[Math.abs(Math.round(clump.x)) % gardenLeaves.length] ?? gardenLeaves[0], clump.scale, {
+      x: clump.x, y: clump.y, z: clump.z, yaw: clump.yaw, lift: 0.35, pitch: -0.8,
+    }, false);
+  }
+  root.add(foreground);
+  plantIvyMantle(root, randomStream('ivy-mantle'));
+  scatterGroundCover(root, randomStream('ground-cover'));
 
   for (const [index, spike] of ([
     [-2.55, -0.95],
@@ -550,7 +746,7 @@ export function createPatio(): PatioScene {
     [4.15, -2.15],
     [4.0, 2.15],
   ] as const).entries()) {
-    plantSpike(root, randomStream(`spike-${index}`), new Vector3(spike[0], SOIL_Y, spike[1]), 0.9);
+    plantSpike(root, randomStream(`spike-${index}`), new Vector3(spike[0], SOIL_Y, spike[1]), 0.72);
   }
 
   const soilY = POT.rimTop - POT.soilDrop;
@@ -610,11 +806,23 @@ export function createPatio(): PatioScene {
 
   return {
     root,
-    setSway(amount: number) {
-      leftFrame.rotation.z = amount * 0.04;
-      leftFrame.rotation.x = amount * 0.02;
-      rightFrame.rotation.z = amount * -0.035;
-      canopy.rotation.z = amount * 0.012;
+    setBreeze(time: number | null) {
+      const gust = time === null ? 0 : Math.sin(time * 0.72);
+      leftFrame.rotation.z = gust * 0.06;
+      leftFrame.rotation.x = gust * 0.03;
+      rightFrame.rotation.z = gust * -0.055;
+      canopy.rotation.z = gust * 0.02;
+      foreground.rotation.z = gust * 0.035;
+      for (const leaf of breezeLeaves) {
+        if (time === null) {
+          leaf.holder.rotation.x = leaf.restX;
+          leaf.holder.rotation.z = leaf.restZ;
+          continue;
+        }
+        const wave = Math.sin(time * 1.25 + leaf.phase) * leaf.amp;
+        leaf.holder.rotation.z = leaf.restZ + wave;
+        leaf.holder.rotation.x = leaf.restX + Math.sin(time * 0.85 + leaf.phase) * leaf.amp * 0.45;
+      }
     },
   };
 }

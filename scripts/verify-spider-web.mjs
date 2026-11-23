@@ -20,8 +20,15 @@ export async function verifySpiderWeb({ page, output, observations }) {
     const before = await counters();
     await page.waitForTimeout(150);
     const after = await counters();
-    assert.deepEqual(after, before, `${description}: no idle RAF requests or WebGL draws`);
-    idleEvidence.push({ description, before, after });
+    const reduced = await page.evaluate(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    if (reduced) assert.deepEqual(after, before, `${description}: reduced motion draws nothing while idle`);
+    else {
+      await page.waitForFunction((start) => window.sceneCounters.raf > start + 2, before.raf, { timeout: 2000 });
+      const living = await counters();
+      const frames = living.raf - before.raf;
+      assert(frames < 180, `${description}: the garden keeps one living loop (raf +${frames})`);
+    }
+    idleEvidence.push({ description, before, after, reduced });
   };
   const fit = async (label) => {
     await page.evaluate(() => scrollTo(0, 0));
@@ -189,7 +196,9 @@ export async function verifySpiderWeb({ page, output, observations }) {
   await page.waitForTimeout(100);
   const overviewBounds = await canvas.boundingBox();
   assert(overviewBounds);
-  await page.mouse.click(overviewBounds.x + overviewBounds.width * 0.68, overviewBounds.y + overviewBounds.height * 0.61);
+  const webPoint = await canvas.evaluate((node) => ({ x: Number(node.dataset.webX), y: Number(node.dataset.webY) }));
+  assert(webPoint.x > 0.05 && webPoint.x < 0.95 && webPoint.y > 0.05 && webPoint.y < 0.95, 'The web is visible in the patio');
+  await page.mouse.click(overviewBounds.x + overviewBounds.width * webPoint.x, overviewBounds.y + overviewBounds.height * webPoint.y);
   assert.equal(await page.evaluate(() => document.body.dataset.camera), 'web', 'Clicking the visible web in the patio approaches the web');
   await back.click();
   observations.push('Web has four rendered numbered sectors, distinct keyboard/pointer signals, fixed-pose human/vibration comparison, hidden prey, retry, success, replay, new rounds, responsive controls, motion-change settling, bounded RAF/WebGL draws, exit cancellation, and context-loss cancellation during pulse/search/travel.');

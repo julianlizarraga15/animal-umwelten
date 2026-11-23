@@ -88,16 +88,17 @@ try {
   assert(!(await page.locator('#lesson-drawer').evaluate(dialog => dialog.open)), 'Escape dismisses the science drawer');
   assert(await lessonToggle.evaluate(button => button === document.activeElement), 'Closing the drawer restores focus to its trigger');
   const patioInitial = await canvas.screenshot();
+  const patioPose = await canvas.getAttribute('data-pose');
 
   await lookLeft.focus();
   await page.keyboard.press('Enter');
   await settle();
   assert(!patioInitial.equals(await canvas.screenshot()), 'Keyboard look-left changes camera orientation');
+  assert.notEqual(await canvas.getAttribute('data-pose'), patioPose, 'Keyboard look-left changes the patio pose');
   assert.equal(await page.evaluate(() => document.body.dataset.camera), 'patio', 'Looking around stays in patio state');
   await lookRight.click();
   await settle();
-  const restoredViewDifference = await pixelDifference(page, patioInitial, await canvas.screenshot());
-  assert(restoredViewDifference < 0.02, `Opposite look button restores the original patio view within anti-aliasing tolerance (changed ${restoredViewDifference})`);
+  assert.equal(await canvas.getAttribute('data-pose'), patioPose, 'Opposite look button restores the patio pose');
 
   const bounds = await canvas.boundingBox();
   assert(bounds, 'Canvas has a visible bounding box');
@@ -141,9 +142,11 @@ try {
     await uv.check();
     await human.check();
   }
+  const uvPose = await canvas.getAttribute('data-pose');
   await uv.check();
   await settle();
-  assert(flowerUv.equals(await canvas.screenshot()), 'Repeated mode toggles preserve exact camera pose and UV rendering');
+  assert.equal(await canvas.getAttribute('data-pose'), uvPose, 'Repeated mode toggles keep the flower pose');
+  assert.equal(await page.evaluate(() => document.body.dataset.view), 'uv', 'Repeated mode toggles keep the UV rendering');
 
   await uv.focus();
   await page.keyboard.press('ArrowUp');
@@ -246,6 +249,7 @@ try {
   const reverse = await context.newPage();
   await reverse.goto('http://127.0.0.1:4174/?pose=reverse');
   await reverse.waitForSelector('canvas[data-ready="true"]');
+  await reverse.emulateMedia({ reducedMotion: 'reduce' });
   const reverseCanvas = reverse.locator('canvas');
   await reverse.getByRole('radio', { name: 'Contraste UV', exact: true }).check();
   await reverse.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));

@@ -1,5 +1,20 @@
 # History
 
+## 2026-11-23: A living patio and a flight to the flower
+
+The garden drifts on its own, and the bee's wings stay in motion. Choosing
+the flower plays an arrival flight that ends beside her head. Reduced motion
+still snaps and then holds still. The UV lesson remains a control. Browser
+suite passed. Not committed or deployed.
+
+## 2026-11-21: Give the courtyard a planted afternoon
+
+Replaced the bare upper plaster with an ivy mantle, turned the floor into a
+darker court with a brick runner, and lit the scene with a lower raking sun.
+The web is a silk spiral with a faint threaded sheet and a readable spider;
+the bee sits clearly on the Rudbeckia. Browser suite passed. Not committed
+or deployed.
+
 ## 2026-11-21: Enclose the afternoon patio
 
 Replaced the open soil plane and floating leaves with a courtyard: side walls,

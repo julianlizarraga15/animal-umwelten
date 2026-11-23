@@ -78,10 +78,14 @@ function createBasalLeaves(): Group {
 }
 
 /** Rudbeckia from the accepted specimen, with the bee UV guide on the upper ray faces only. */
-export function createFlower(): { readonly root: Group; setView(view: View): void; setBee(progress: number, flutter?: number): void } {
+export function createFlower(): { readonly root: Group; setView(view: View): void; setBee(progress: number, flutter?: number): Vector3 } {
   const root = new Group();
   const head = createRudbeckiaHead(randomStream('rudbeckia-specimen'), true);
   head.root.scale.setScalar(HEAD_SCALE);
+  head.root.traverse((child) => {
+    if (!(child instanceof Mesh) || !(child.material instanceof MeshPhysicalMaterial)) return;
+    if (child.material.bumpMap) child.material.bumpScale *= 0.4;
+  });
   head.root.position.copy(HEAD_CENTER);
   head.root.rotation.x = HEAD_TILT;
   root.add(head.root);
@@ -98,7 +102,7 @@ export function createFlower(): { readonly root: Group; setView(view: View): voi
     if (hair) child.raycast = () => {};
   });
   const bee = createBee();
-  bee.root.scale.setScalar(1.05);
+  bee.root.scale.setScalar(1.65);
   root.add(bee.root);
   const hover = new Vector3(0.58, 1.86, 0.42);
   const approach = new Vector3(1.85, 2.25, 1.55);
@@ -109,12 +113,22 @@ export function createFlower(): { readonly root: Group; setView(view: View): voi
     },
     setBee(progress, flutter = 0) {
       const t = Math.max(0, Math.min(1, progress));
-      bee.root.position.lerpVectors(approach, hover, t);
-      bee.root.rotation.y = (1 - t) * -0.6;
-      bee.root.rotation.z = (1 - t) * 0.18;
-      const flap = t < 1 ? Math.sin(t * Math.PI * 16) * 0.75 : 0.4 + flutter * 0.55;
-      bee.wings[0].rotation.z = flap;
-      bee.wings[1].rotation.z = -flap;
+      const dart = Math.sin(t * Math.PI);
+      const local = hover.clone().lerp(approach, dart);
+      bee.root.position.copy(local);
+      bee.root.rotation.y = dart * -0.7;
+      bee.root.rotation.z = dart * 0.16;
+      const flying = dart > 0.05;
+      if (flutter === 0) {
+        bee.wings[0].rotation.z = 0.35;
+        bee.wings[1].rotation.z = -0.35;
+      } else {
+        const amp = flying ? 0.9 : 0.48;
+        const flap = Math.sin(flutter * (flying ? 36 : 24)) * amp;
+        bee.wings[0].rotation.z = flap;
+        bee.wings[1].rotation.z = -flap;
+      }
+      return local;
     },
   };
 }

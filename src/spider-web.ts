@@ -1,4 +1,4 @@
-import { BufferGeometry, CylinderGeometry, CircleGeometry, CatmullRomCurve3, DoubleSide, Group, Line, LineBasicMaterial, Mesh, MeshBasicMaterial, MeshStandardMaterial, SphereGeometry, TorusGeometry, TubeGeometry, Vector3 } from 'three';
+import { BufferGeometry, Color, CylinderGeometry, CircleGeometry, CatmullRomCurve3, DataTexture, DoubleSide, Group, LinearSRGBColorSpace, Line, LineBasicMaterial, Mesh, MeshBasicMaterial, MeshPhysicalMaterial, MeshStandardMaterial, SphereGeometry, TorusGeometry, TubeGeometry, Vector3 } from 'three';
 import { createBroadLeaf } from './rudbeckia-specimen';
 
 export const WEB_SECTORS = [
@@ -11,7 +11,7 @@ export type Sector = typeof WEB_SECTORS[number];
 export type WebView = 'human' | 'vibrations';
 type Round = { kind: 'explore' } | { kind: 'search'; source: Sector } | { kind: 'found'; source: Sector };
 type Signal = { kind: 'quiet' } | { kind: 'pulse'; source: Sector; started: number } | { kind: 'static'; source: Sector };
-export const WEB_CENTER = new Vector3(2.05, 0.22, 1.22);
+export const WEB_CENTER = new Vector3(1.15, -0.22, 1.75);
 const PULSE_DURATION = 1800;
 const SPIDER_APPROACH_MS = 650;
 
@@ -19,8 +19,27 @@ export function createSpiderWeb() {
   const root = new Group();
   root.position.copy(WEB_CENTER);
   root.scale.setScalar(1);
-  const silk = new LineBasicMaterial({ color: '#d5e3c4', transparent: true, opacity: 0.82 });
+  const silk = new LineBasicMaterial({ color: '#f4efe2', transparent: true, opacity: 0.9 });
+  const silkStrand = new MeshPhysicalMaterial({
+    color: '#f8f4e8',
+    roughness: 0.16,
+    metalness: 0.03,
+    sheen: 1,
+    sheenRoughness: 0.28,
+    sheenColor: new Color('#fff6dc'),
+    emissive: '#e6d2a4',
+    emissiveIntensity: 0.28,
+    transparent: true,
+    opacity: 0.92,
+    side: DoubleSide,
+  });
   const dark = new MeshStandardMaterial({ color: '#352c25', roughness: 0.75 });
+  function strand(points: Vector3[], radius: number, closed = false): void {
+    const mesh = new Mesh(new TubeGeometry(new CatmullRomCurve3(points, closed), Math.max(12, points.length), radius, 4, closed), silkStrand);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    root.add(mesh);
+  }
   function line(points: Vector3[], material: LineBasicMaterial, parent = root) {
     const object = new Line(new BufferGeometry().setFromPoints(points), material);
     parent.add(object);
@@ -33,12 +52,46 @@ export function createSpiderWeb() {
     const t = i / 160;
     return point(t * Math.PI * 2 * 3.2, 0.12 + t * 1.28);
   });
-  line(spiralPoints, silk);
+  strand(spiralPoints, 0.016);
   for (let i = 0; i < 16; i++) {
     const angle = i / 16 * Math.PI * 2;
-    line([point(angle, 0.08), point(angle, 1.4)], silk);
+    strand([point(angle, 0.08), point(angle, 1.4)], 0.011);
   }
-  line(Array.from({ length: 65 }, (_, i) => point(i / 64 * Math.PI * 2, 1.4)), silk);
+  strand(Array.from({ length: 40 }, (_, i) => point(i / 39 * Math.PI * 2, 1.4)), 0.013, true);
+  const silkSize = 256;
+  const silkPixels = new Uint8Array(silkSize * silkSize * 4);
+  for (let y = 0; y < silkSize; y += 1) {
+    for (let x = 0; x < silkSize; x += 1) {
+      const u = (x / (silkSize - 1)) * 2 - 1;
+      const v = (y / (silkSize - 1)) * 2 - 1;
+      const radius = Math.hypot(u, v);
+      const edge = Math.min(1, Math.max(0, (1.02 - radius) / 0.22));
+      const rings = 0.35 + 0.65 * (0.5 + 0.5 * Math.sin(radius * Math.PI * 34));
+      const spokes = 0.45 + 0.55 * (0.5 + 0.5 * Math.cos(Math.atan2(v, u) * 16));
+      const index = (y * silkSize + x) * 4;
+      silkPixels[index] = 255;
+      silkPixels[index + 1] = 248;
+      silkPixels[index + 2] = 230;
+      silkPixels[index + 3] = Math.round(edge * edge * (0.04 + 0.42 * rings * spokes) * 180);
+    }
+  }
+  const silkSheet = new DataTexture(silkPixels, silkSize, silkSize);
+  silkSheet.colorSpace = LinearSRGBColorSpace;
+  silkSheet.needsUpdate = true;
+  const sheet = new Mesh(new CircleGeometry(1.32, 48), new MeshPhysicalMaterial({
+    map: silkSheet,
+    transparent: true,
+    roughness: 0.2,
+    side: DoubleSide,
+    depthWrite: false,
+    emissive: '#f3ddb0',
+    emissiveIntensity: 0.12,
+  }));
+  sheet.rotation.x = -Math.PI / 2;
+  sheet.position.y = -0.01;
+  sheet.receiveShadow = true;
+  sheet.raycast = () => {};
+  root.add(sheet);
   const stemMaterial = new MeshStandardMaterial({ color: '#526847', roughness: 1 });
   const leafPrototype = createBroadLeaf(() => 0.5, 0, { rings: 20, segments: 16 });
   for (const angle of [0.15, Math.PI * 0.7, Math.PI * 1.28]) {
@@ -53,7 +106,7 @@ export function createSpiderWeb() {
     const stem = new Mesh(new TubeGeometry(curve, 18, 0.018, 6, false), stemMaterial);
     stem.castShadow = true;
     root.add(stem);
-    line([point(angle, 1.35), anchor], silk);
+    strand([point(angle, 1.35), anchor], 0.004);
     const branchPoints = curve.getPoints(36);
     for (const [height, side] of [[-0.75, -1], [-1.38, 1], [-1.95, -1]] as const) {
       const node = branchPoints.reduce((nearest, candidate) =>
@@ -104,6 +157,7 @@ export function createSpiderWeb() {
       spider.add(jointMesh);
     }
   }
+  spider.scale.setScalar(1.28);
   root.add(spider);
   const digits: Record<Sector['id'], number[][][]> = {
     1: [[[0, 0.06], [0, -0.06]]],

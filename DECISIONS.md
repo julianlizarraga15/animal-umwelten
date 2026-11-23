@@ -1,5 +1,23 @@
 # Decisions
 
+## 2026-11-23: Fly in with the bee, and keep the garden alive
+
+The patio was a still postcard, and choosing the flower cut to another still.
+Leaves now drift and the bee's wings keep moving. The flower approach is a
+short flight: the camera arcs in, the bee darts ahead, and both settle beside
+the head. The visitor can look around from there. The UV contrast stays an
+explicit control on the upper petals, because the courtyard has no map of bee
+vision. Reduced motion still snaps to the destination and then holds still.
+
+## 2026-11-21: Plant the courtyard instead of furnishing the room
+
+The enclosed patio still read as an empty peach room. The opening now uses a
+lower camera, a raking sun with a tight shadow map, a brick runner, and an ivy
+mantle on the upper walls. The web is lit silk tubes plus a faint threaded
+sheet, and the bee is large enough to see beside the flower. The right plaster
+and the door remain simpler than `jardin-de-la-tarde.png`. The picture stays
+an explanation, not a literal animal view.
+
 ## 2026-11-21: Close the patio into a courtyard
 
 The opening read as a cut floor, empty sides, and leaves with no plant. A

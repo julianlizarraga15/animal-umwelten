@@ -1,6 +1,6 @@
 import './style.css';
 import {
-  ACESFilmicToneMapping, DirectionalLight, HemisphereLight, PCFShadowMap,
+  ACESFilmicToneMapping, Color, DirectionalLight, Fog, HemisphereLight, PCFShadowMap,
   PerspectiveCamera, Raycaster, Scene, Vector2, Vector3,
   WebGLRenderer,
 } from 'three';
@@ -24,12 +24,16 @@ type LightRig = {
     readonly from: readonly [number, number, number];
     readonly shadowRadius: number;
   };
+  readonly background?: number;
+  readonly fog?: { readonly color: number; readonly near: number; readonly far: number };
 };
 const LIGHTING = {
   afternoon: {
-    exposure: 1.1,
-    sky: { color: 0xffe4c4, ground: 0x65556f, intensity: 1.18 },
-    sun: { color: 0xffbe7a, intensity: 4.5, from: [-5.4, 6.4, 7.8], shadowRadius: 3.2 },
+    exposure: 1.16,
+    sky: { color: 0xffc9a0, ground: 0x3e4a34, intensity: 0.62 },
+    sun: { color: 0xffa85c, intensity: 5.4, from: [-9.2, 6.8, 3.6], shadowRadius: 2.2 },
+    background: 0xefb07a,
+    fog: { color: 0xf0c09a, near: 11, far: 28 },
   },
   shade: {
     exposure: 1.06,
@@ -98,7 +102,7 @@ function placeCopy(state: CameraState): PlaceCopy {
     case 'flower':
       return {
         ...flower,
-        hintHtml: 'Junto a los pétalos superiores <span>·</span> Cambia de referencia o vuelve al patio',
+        hintHtml: 'Estás con la abeja <span>·</span> Mira alrededor <span>·</span> Cambia de referencia para el contraste',
         showSpecimen: true,
         showBeeControls: true,
         showWebControls: false,
@@ -134,8 +138,8 @@ function placeCopy(state: CameraState): PlaceCopy {
 }
 
 const APPROACH_DURATION_MS = 1150;
+const FLOWER_APPROACH_MS = 2600;
 const RETURN_DURATION_MS = 1050;
-const SWAY_DURATION_MS = 1400;
 const DRAG_THRESHOLD_PX = 6;
 const PITCH_LIMIT = Math.PI * 0.42;
 const LOOK_STEP_RAD = Math.PI / 14;
@@ -175,15 +179,22 @@ function easeInOutSmoother(t: number): number {
   return t * t * t * (t * (t * 6 - 15) + 10);
 }
 
-const PATIO_LOOK = new Vector3(0.18, 1.03, -0.25);
+const PATIO_LOOK = new Vector3(-0.05, 0.35, -0.35);
 function patioPoseForAspect(aspect: number): Pose {
-  const position = aspect < 0.8 ? new Vector3(0.3, 1.08, 13) : new Vector3(0.3, 1.08, 9.2);
-  return poseLookingAt(position, PATIO_LOOK);
+  if (aspect < 0.8) return poseLookingAt(new Vector3(0.42, 1.15, 12.6), new Vector3(0.55, 0.48, 0.2));
+  return poseLookingAt(new Vector3(0.08, 0.72, 8.55), PATIO_LOOK);
 }
 let PATIO_POSE = patioPoseForAspect(window.innerWidth / window.innerHeight);
 
-const FLOWER_POS = FLOWER_BED.clone().add(new Vector3(1.35, 2.55, 1.65));
-const FLOWER_POSE: Pose = poseLookingAt(FLOWER_POS, FLOWER_BED.clone().add(new Vector3(0, 1.55, 0)));
+const FLOWER_HEAD = FLOWER_BED.clone().add(new Vector3(0, 1.58, 0));
+const FLOWER_POS = FLOWER_BED.clone().add(new Vector3(1.12, 2.15, 1.38));
+const FLOWER_POSE: Pose = poseLookingAt(FLOWER_POS, FLOWER_HEAD);
+
+function arcTo(from: Vector3, to: Vector3, t: number): Vector3 {
+  const mid = from.clone().lerp(to, 0.42);
+  mid.y += 1.15;
+  return from.clone().lerp(mid, t).lerp(mid.clone().lerp(to, t), t);
+}
 
 const WEB_POSE = poseLookingAt(WEB_CENTER.clone().add(new Vector3(0, 2.85, 1.72)), WEB_CENTER);
 
@@ -242,21 +253,27 @@ function publishRenderStats(canvas: HTMLCanvasElement, renderer: WebGLRenderer):
 function installLighting(scene: Scene, renderer: WebGLRenderer, rig: LightRig): void {
   renderer.toneMappingExposure = rig.exposure;
   renderer.shadowMap.type = PCFShadowMap;
+  if (rig.background !== undefined) scene.background = new Color(rig.background);
+  if (rig.fog) scene.fog = new Fog(rig.fog.color, rig.fog.near, rig.fog.far);
   scene.add(new HemisphereLight(rig.sky.color, rig.sky.ground, rig.sky.intensity));
   const sunlight = new DirectionalLight(rig.sun.color, rig.sun.intensity);
   sunlight.position.set(...rig.sun.from);
+  sunlight.target.position.set(0.1, 0.2, 1.4);
   sunlight.castShadow = true;
   sunlight.shadow.mapSize.set(2048, 2048);
-  sunlight.shadow.camera.left = -18;
-  sunlight.shadow.camera.right = 18;
-  sunlight.shadow.camera.top = 18;
-  sunlight.shadow.camera.bottom = -18;
-  sunlight.shadow.camera.near = 0.5;
-  sunlight.shadow.camera.far = 48;
-  sunlight.shadow.normalBias = 0.03;
-  sunlight.shadow.bias = -0.0001;
+  sunlight.shadow.camera.left = -9;
+  sunlight.shadow.camera.right = 9;
+  sunlight.shadow.camera.top = 9;
+  sunlight.shadow.camera.bottom = -9;
+  sunlight.shadow.camera.near = 1;
+  sunlight.shadow.camera.far = 28;
+  sunlight.shadow.normalBias = 0.04;
+  sunlight.shadow.bias = -0.00025;
   sunlight.shadow.radius = rig.sun.shadowRadius;
-  scene.add(sunlight);
+  scene.add(sunlight, sunlight.target);
+  const fill = new DirectionalLight(0xc5d0c2, 0.42);
+  fill.position.set(7.5, 3.2, 9);
+  scene.add(fill);
 }
 
 function mount(container: HTMLElement): void {
@@ -309,7 +326,7 @@ function mount(container: HTMLElement): void {
   let pitch = PATIO_POSE.pitch;
   let contextAvailable = true;
   let rafId = 0;
-  let swayStartedAt: number | null = null;
+  let lastFrameAt = 0;
 
   const raycaster = new Raycaster();
   const pointerNdc = new Vector2();
@@ -319,6 +336,7 @@ function mount(container: HTMLElement): void {
     yaw = normalizeAngle(nextYaw);
     pitch = Math.max(-PITCH_LIMIT, Math.min(PITCH_LIMIT, nextPitch));
     camera.rotation.set(pitch, yaw, 0, 'YXZ');
+    canvas.dataset.pose = `${camera.position.x.toFixed(2)},${camera.position.y.toFixed(2)},${camera.position.z.toFixed(2)},${yaw.toFixed(3)},${pitch.toFixed(3)}`;
   }
 
   function syncUiState(): void {
@@ -385,11 +403,14 @@ function mount(container: HTMLElement): void {
   }
 
   function render(): void {
-    if (contextAvailable) {
-      renderer.render(scene, camera);
-      publishRenderStats(canvas, renderer);
-      canvas.dataset.ready = 'true';
-    }
+    if (!contextAvailable) return;
+    camera.updateMatrixWorld();
+    const projectedWeb = WEB_CENTER.clone().project(camera);
+    canvas.dataset.webX = ((projectedWeb.x + 1) / 2).toFixed(3);
+    canvas.dataset.webY = ((1 - projectedWeb.y) / 2).toFixed(3);
+    renderer.render(scene, camera);
+    publishRenderStats(canvas, renderer);
+    canvas.dataset.ready = 'true';
   }
 
   function stopTravelLoop(): void {
@@ -409,51 +430,49 @@ function mount(container: HTMLElement): void {
       return;
     }
     rafId = 0;
+    lastFrameAt = now;
     const reduced = prefersReducedMotion();
+    const seconds = now / 1000;
     const webActive = web.update(now, reduced);
-    let swayActive = false;
-    let flutter = 0;
-    if (swayStartedAt !== null) {
-      const swayElapsed = Math.max(0, now - swayStartedAt);
-      if (reduced || swayElapsed >= SWAY_DURATION_MS) {
-        patio.setSway(0);
-        flower.setBee(1, 0);
-        swayStartedAt = null;
-      } else {
-        const st = swayElapsed / SWAY_DURATION_MS;
-        flutter = Math.sin(st * Math.PI * 2.5) * (1 - st) * (1 - st);
-        patio.setSway(flutter);
-        swayActive = true;
-      }
-    }
-    if (cameraState.kind === 'approaching' && cameraState.destination === 'flower') {
-      const flight = Math.min(1, Math.max(0, now - cameraState.startTime) / APPROACH_DURATION_MS);
-      flower.setBee(reduced ? 1 : flight, 0);
-    } else if (flutter !== 0) {
-      flower.setBee(1, Math.abs(flutter));
-    }
-    if (cameraState.kind !== 'approaching' && cameraState.kind !== 'returning') {
+    const travel = cameraState.kind === 'approaching' || cameraState.kind === 'returning' ? cameraState : null;
+    const flowerTravel = travel?.kind === 'approaching' && travel.destination === 'flower';
+    const flowerT = flowerTravel ? Math.min(1, Math.max(0, (now - travel.startTime) / FLOWER_APPROACH_MS)) : 1;
+    const beeLocal = flower.setBee(flowerT, reduced ? 0 : seconds);
+    flower.root.rotation.z = reduced ? 0 : Math.sin(seconds * 0.65) * 0.02;
+    patio.setBreeze(reduced ? null : seconds);
+    if (travel === null) {
       render();
-      if (webActive || swayActive) rafId = requestAnimationFrame(stepTravel);
+      if (!reduced || webActive) rafId = requestAnimationFrame(stepTravel);
       return;
     }
-    const duration = cameraState.kind === 'approaching' ? APPROACH_DURATION_MS : RETURN_DURATION_MS;
-    const targetPose = cameraState.kind === 'approaching' ? (cameraState.destination === 'web' ? WEB_POSE : FLOWER_POSE) : PATIO_POSE;
-    const elapsed = Math.max(0, now - cameraState.startTime);
+    const duration = travel.kind === 'returning'
+      ? RETURN_DURATION_MS
+      : travel.destination === 'flower' ? FLOWER_APPROACH_MS : APPROACH_DURATION_MS;
+    const targetPose = travel.kind === 'approaching' ? (travel.destination === 'web' ? WEB_POSE : FLOWER_POSE) : PATIO_POSE;
+    const elapsed = Math.max(0, now - travel.startTime);
     const rawT = Math.min(1, elapsed / duration);
     const eased = easeInOutSmoother(rawT);
-
-    const nextPos = cameraState.fromPos.clone().lerp(targetPose.position, eased);
-    const nextYaw = lerpAngle(cameraState.fromYaw, targetPose.yaw, eased);
-    const nextPitch = cameraState.fromPitch + (targetPose.pitch - cameraState.fromPitch) * eased;
-    applyPose(nextPos, nextYaw, nextPitch);
+    const nextPos = flowerTravel
+      ? arcTo(travel.fromPos, targetPose.position, eased)
+      : travel.fromPos.clone().lerp(targetPose.position, eased);
+    if (flowerTravel) {
+      const beeWorld = flower.root.localToWorld(beeLocal.clone());
+      const look = beeWorld.lerp(FLOWER_HEAD, eased);
+      const facing = yawPitchFromLookAt(nextPos, look);
+      applyPose(nextPos, facing.yaw, facing.pitch);
+    } else {
+      const nextYaw = lerpAngle(travel.fromYaw, targetPose.yaw, eased);
+      const nextPitch = travel.fromPitch + (targetPose.pitch - travel.fromPitch) * eased;
+      applyPose(nextPos, nextYaw, nextPitch);
+    }
     render();
 
     if (rawT >= 1) {
-      cameraState = cameraState.kind === 'approaching' ? { kind: cameraState.destination } : { kind: 'patio' };
-      if (!reduced) swayStartedAt = now;
+      applyPose(targetPose.position, targetPose.yaw, targetPose.pitch);
+      cameraState = travel.kind === 'approaching' ? { kind: travel.destination } : { kind: 'patio' };
       syncUiState();
-      if (swayStartedAt !== null) rafId = requestAnimationFrame(stepTravel);
+      render();
+      if (!reduced || webActive) rafId = requestAnimationFrame(stepTravel);
       return;
     }
     rafId = requestAnimationFrame(stepTravel);
@@ -462,8 +481,7 @@ function mount(container: HTMLElement): void {
   function startApproach(destination: 'flower' | 'web' = 'flower'): void {
     if (!contextAvailable || cameraState.kind !== 'patio') return;
     stopTravelLoop();
-    swayStartedAt = null;
-    patio.setSway(0);
+    patio.setBreeze(null);
     if (prefersReducedMotion()) {
       const target = destination === 'web' ? WEB_POSE : FLOWER_POSE;
       applyPose(target.position, target.yaw, target.pitch);
@@ -489,8 +507,7 @@ function mount(container: HTMLElement): void {
     if (!contextAvailable) return;
     if (cameraState.kind !== 'flower' && cameraState.kind !== 'web' && cameraState.kind !== 'approaching') return;
     stopTravelLoop();
-    swayStartedAt = null;
-    patio.setSway(0);
+    patio.setBreeze(null);
     web.clear();
     if (prefersReducedMotion()) {
       applyPose(PATIO_POSE.position, PATIO_POSE.yaw, PATIO_POSE.pitch);
@@ -613,7 +630,7 @@ function mount(container: HTMLElement): void {
     const { width, height } = container.getBoundingClientRect();
     if (width <= 0 || height <= 0) return;
     camera.aspect = width / height;
-    camera.fov = camera.aspect < 0.8 ? 58 : 48;
+    camera.fov = camera.aspect < 0.8 ? 54 : 40;
     camera.updateProjectionMatrix();
     PATIO_POSE = patioPoseForAspect(camera.aspect);
     if (cameraState.kind === 'patio') applyPose(PATIO_POSE.position, PATIO_POSE.yaw, PATIO_POSE.pitch);
@@ -625,8 +642,7 @@ function mount(container: HTMLElement): void {
   canvas.addEventListener('webglcontextlost', (event) => {
     event.preventDefault();
     stopTravelLoop();
-    swayStartedAt = null;
-    patio.setSway(0);
+    patio.setBreeze(null);
     web.clear();
     if (cameraState.kind === 'approaching' || cameraState.kind === 'returning') {
       applyPose(PATIO_POSE.position, PATIO_POSE.yaw, PATIO_POSE.pitch);
@@ -645,6 +661,7 @@ function mount(container: HTMLElement): void {
     if (errorMessage instanceof HTMLElement) errorMessage.hidden = true;
     syncUiState();
     render();
+    if (!prefersReducedMotion() && rafId === 0) rafId = requestAnimationFrame(stepTravel);
   });
 
   document.querySelectorAll<HTMLInputElement>('input[name="view"]').forEach((input) => {
@@ -690,10 +707,7 @@ function mount(container: HTMLElement): void {
   }));
   window.matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', () => {
     if (!contextAvailable) return;
-    if (prefersReducedMotion()) {
-      swayStartedAt = null;
-      patio.setSway(0);
-    }
+    if (prefersReducedMotion()) patio.setBreeze(null);
     if (prefersReducedMotion() && (cameraState.kind === 'approaching' || cameraState.kind === 'returning')) {
       const target = cameraState.kind === 'returning' ? PATIO_POSE : cameraState.destination === 'web' ? WEB_POSE : FLOWER_POSE;
       const kind = cameraState.kind === 'returning' ? 'patio' : cameraState.destination;
@@ -715,6 +729,15 @@ function mount(container: HTMLElement): void {
   applyPose(initialPose.position, initialPose.yaw, initialPose.pitch);
   syncUiState();
   render();
+  if (!prefersReducedMotion()) rafId = requestAnimationFrame(stepTravel);
+  // Playwright updates the motion media query without firing a change event,
+  // so a quiet timer restarts the breeze when motion is allowed again.
+  window.setInterval(() => {
+    if (!contextAvailable || prefersReducedMotion()) return;
+    if (performance.now() - lastFrameAt < 400) return;
+    if (rafId !== 0) cancelAnimationFrame(rafId);
+    rafId = requestAnimationFrame(stepTravel);
+  }, 200);
 }
 
 try {

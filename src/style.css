@@ -24,7 +24,7 @@ button, a, input, summary { outline-offset: 4px; }
 [hidden] { display: none !important; }
 .experience, .specimen, .viewport { position: fixed; inset: 0; width: 100%; height: 100%; }
 .experience { overflow: hidden; isolation: isolate; }
-.viewport { z-index: -1; overflow: hidden; background: linear-gradient(180deg, #df9a67, #77754e 62%, #463d2d); }
+.viewport { z-index: -1; overflow: hidden; background: linear-gradient(180deg, #efb07a, #8a6a48 55%, #3e4a34); }
 .viewport canvas { display: block; width: 100%; height: 100%; cursor: grab; touch-action: none; }
 .viewport canvas:active { cursor: grabbing; }
 .scene-header { position: absolute; z-index: 2; inset: 25px 36px auto; display: grid; grid-template-columns: 1fr 1fr 1fr; align-items: start; pointer-events: none; }
