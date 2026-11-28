@@ -6,6 +6,9 @@ and a vibration-direction encoding with human references. Inspired by Ed Yong's 
 False colors explain a documented signal and do not reproduce an animal's
 subjective experience.
 
+[Open Umwelt Explorer](https://julianlizarraga15.github.io/animal-umwelten/).
+GitHub Pages publishes the production build after pushes to `main`.
+
 ## Run locally
 
 Use Node.js 22.12+ and npm.

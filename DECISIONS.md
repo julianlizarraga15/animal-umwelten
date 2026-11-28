@@ -1,5 +1,11 @@
 # Decisions
 
+## 2026-11-28: Publish with GitHub Pages
+
+The app builds to static files and the source repository is already public.
+GitHub Actions builds and deploys `dist/` from `main` with the base path
+reported by GitHub Pages.
+
 ## 2026-11-23: Fly in with the bee, and keep the garden alive
 
 The patio was a still postcard, and choosing the flower cut to another still.
