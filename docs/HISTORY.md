@@ -1,5 +1,10 @@
 # History
 
+## 2026-11-28: Publish Umwelt Explorer
+
+Deployed the patio to [GitHub Pages](https://julianlizarraga15.github.io/animal-umwelten/).
+GitHub Actions builds and publishes the static app from `main`.
+
 ## 2026-11-23: A living patio and a flight to the flower
 
 The garden drifts on its own, and the bee's wings stay in motion. Choosing
