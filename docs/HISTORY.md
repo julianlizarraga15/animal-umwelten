@@ -1,5 +1,12 @@
 # History
 
+## 2026-11-29: Quieter wing audio and clearer bee-view wording
+
+Replaced the two wing oscillators with one quieter triangle tone.
+The tone responds to flight effort and fades out on landing. The science
+drawer now explains how the palette encodes the flower's UV guide and where
+the rest of the garden colors come from.
+
 ## 2026-11-29: The bee carries and the spider crawls
 
 Bee flight now accelerates, coasts, and yields to the wind. The wing tone and

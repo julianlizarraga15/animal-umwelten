@@ -38,7 +38,19 @@ yarrow, climbing wall vines, a sharp violet/yellow UV bullseye in linear space,
 and finer luminous silk threads with clear turquoise/amber signal coloring in
 both spider view and "Capas del jardín".
 
+The bee wing tone is quieter and fades out on landing. The science drawer
+explains the false-color UV guide and the assigned material values behind the
+garden palette.
+
 ## Validation
+
+For the bee feedback pass, typecheck, the production build, and
+`npm run check:browser` passed. The browser suite ran on Windows with
+SwiftShader and refreshed the captures in `test-results/patio/`.
+Chromium Web Audio rendered the original and revised audio graphs and
+confirmed lower wing output in flight, louder wings under effort, no wing
+output while landed, and a silent mix when muted. Headphone comfort remains
+unverified.
 
 On 2026-11-29, after the air-and-silk pass, `npm run typecheck`, `npm run build`,
 and `npm run check:browser` passed on Windows. The build still prints the
@@ -55,9 +67,9 @@ hardware measurement. Nobody has yet said the three sentences in the horizon.
 
 ## Next actions
 
-1. Sit with headphones and the same minute in each body. Tune only drag, wind,
-   buzz, span time, shake, and loudness until the three sentences in
-   `docs/plans/20261129-astonish.md` are true.
+1. Listen to flight, coasting, and landing with headphones to judge the
+   revised wing tone in the garden mix. Continue the embodied-minute
+   listening pass in `docs/plans/20261129-astonish.md`.
 2. Write down the words actually used.
 3. Phone sign-off stays after that sitting.
 

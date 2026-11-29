@@ -1,5 +1,11 @@
 # Decisions
 
+## 2026-11-29: Keep wing audio behind the garden
+
+Use one quiet triangle tone to signal flight effort. Fade it out on landing
+so the garden is audible during a pause. Describe the bee palette as false
+color generated from assigned material values.
+
 ## 2026-11-29: Hold the feel pass to three sentences
 
 The pass that inhabits the existing bee and spider is ambitious in the body

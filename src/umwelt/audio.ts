@@ -81,19 +81,11 @@ export function createGardenAudio(): GardenAudio {
   const wingGain = context.createGain();
   wingGain.gain.value = 0;
   const wing = context.createOscillator();
-  wing.type = 'sawtooth';
+  wing.type = 'triangle';
   wing.frequency.value = 196;
-  const wingHarmonic = context.createOscillator();
-  wingHarmonic.type = 'triangle';
-  wingHarmonic.frequency.value = 392;
-  const harmonicGain = context.createGain();
-  harmonicGain.gain.value = 0.22;
   wing.connect(wingGain);
-  wingHarmonic.connect(harmonicGain);
-  harmonicGain.connect(wingGain);
   wingGain.connect(master);
   wing.start();
-  wingHarmonic.start();
 
   const pluckGain = context.createGain();
   pluckGain.gain.value = 0;
@@ -190,11 +182,10 @@ export function createGardenAudio(): GardenAudio {
       windGain.gain.setTargetAtTime(windLevel, now, 0.08);
       place(windPanner, frame.head.x - frame.gust.x, frame.head.y, frame.head.z - frame.gust.z);
       const flying = frame.species === 'bee' && !frame.landed;
-      const wingLevel = frame.species === 'bee' ? (frame.landed ? 0.012 : 0.07 + frame.effort * 0.11) : 0;
+      const wingLevel = flying ? 0.014 + frame.effort * 0.045 : 0;
       wingGain.gain.setTargetAtTime(wingLevel, now, flying ? 0.04 : 0.08);
       const rate = frame.species === 'bee' ? frame.wingRate : 160;
       wing.frequency.setTargetAtTime(rate, now, 0.04);
-      wingHarmonic.frequency.setTargetAtTime(rate * 2, now, 0.04);
       const outgoing = frame.pluckAge >= 0 && frame.pluckAge < 0.055;
       const answering = frame.pluckAge >= frame.pluckDelay;
       const answerT = frame.pluckAge - frame.pluckDelay;
