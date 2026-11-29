@@ -1,0 +1,377 @@
+import {
+  ACESFilmicToneMapping,
+  PCFShadowMap,
+  PerspectiveCamera,
+  SRGBColorSpace,
+  Vector3,
+  WebGLRenderer,
+} from 'three';
+import { assertNever, type Echo, type Species } from '../shared';
+import { sensoryUniforms } from '../umwelt/spectral';
+import { createComposer } from '../umwelt/post';
+import { createGardenAudio, type AudioFrame } from '../umwelt/audio';
+import { createGarden } from '../world/garden';
+import { BEE_TIME_SCALE, TRANSITION_SECONDS } from '../world/scale';
+import { createTimeline, flyPhase } from '../world/timeline';
+import { windStrength } from '../world/wind';
+import { createBee } from './bee';
+import { createHuman } from './human';
+import { ControlInput } from './input';
+import { copyPose, createPose, mixPose, type Pose } from './pose';
+import { createSpider } from './spider';
+import { bindHud, bindScienceDrawer, type HudActions } from '../ui/hud';
+
+type Phase =
+  | { kind: 'explore'; species: Species }
+  | { kind: 'transition'; from: Species; to: Species; start: number; duration: number };
+
+const LOOK = new Vector3();
+
+export function startExperience(viewport: HTMLElement, errorMessage: HTMLElement): void {
+  bindScienceDrawer();
+  document.body.dataset.species = 'human';
+  document.body.dataset.phase = 'explore';
+  document.body.dataset.webgl = 'starting';
+  document.body.dataset.focus = document.hasFocus() ? 'here' : 'away';
+  try {
+    mount(viewport, errorMessage);
+  } catch {
+    document.body.dataset.webgl = 'failed';
+    errorMessage.hidden = false;
+    errorMessage.textContent = 'No se ha podido iniciar la vista 3D. Prueba a recargar la página o a usar un navegador con WebGL. Puedes seguir leyendo la explicación y las fuentes.';
+    document.querySelectorAll<HTMLButtonElement | HTMLInputElement>('.hud button, .hud input, #mute').forEach((control) => {
+      control.disabled = true;
+    });
+  }
+}
+
+function mount(viewport: HTMLElement, errorMessage: HTMLElement): void {
+  const renderer = new WebGLRenderer({ antialias: false, alpha: false, powerPreference: 'high-performance' });
+  renderer.setPixelRatio(1);
+  renderer.setClearColor('#efb07a', 1);
+  renderer.info.autoReset = false;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = PCFShadowMap;
+  renderer.toneMapping = ACESFilmicToneMapping;
+  renderer.outputColorSpace = SRGBColorSpace;
+  const canvas = renderer.domElement;
+  canvas.tabIndex = 0;
+  canvas.setAttribute('role', 'img');
+  canvas.setAttribute('aria-label', 'Jardín de tarde. Camina, vuela o recorre la red.');
+  viewport.append(canvas);
+
+  const gl = renderer.getContext();
+  const software = /swiftshader|llvmpipe|softpipe|software/i.test(rendererLabel(gl));
+  const garden = createGarden(software);
+  const composer = createComposer(renderer);
+  const audio = createGardenAudio();
+  const timeline = createTimeline();
+  const input = new ControlInput();
+  const human = createHuman(garden.bounds, garden.colliders);
+  const bee = createBee(garden.flowers);
+  const spider = createSpider(garden.web);
+  const camera = new PerspectiveCamera(56, 1, 0.03, 32);
+  const rendered = createPose('human', human.pose.position, human.pose.yaw, human.pose.pitch);
+  const transitionFrom = createPose('human', human.pose.position, human.pose.yaw, human.pose.pitch);
+  let phase: Phase = { kind: 'explore', species: 'human' };
+  let layers = false;
+  let lens = false;
+  let echo: Echo = 'none';
+  let pluckStrength = 0;
+  let pluckAzimuth = 0;
+  let contextAvailable = true;
+  let clock = performance.now();
+  let previous = clock;
+  let frameMs = 16;
+  let focused = document.hasFocus();
+
+  const actions: HudActions = {
+    setSpecies(next: Species): void {
+      if (!contextAvailable) return;
+      beginSpecies(next);
+    },
+    rewind(): void {
+      if (!contextAvailable) return;
+      timeline.rewind();
+      garden.web.reset(timeline.time, flyPhase(timeline.time));
+    },
+    scrub(time: number): void {
+      if (!contextAvailable) return;
+      timeline.scrub(time);
+      garden.web.reset(timeline.time, flyPhase(timeline.time));
+    },
+    toggleLayers(): void {
+      if (currentSpecies() === 'human') layers = !layers;
+    },
+    setLens(held: boolean): void {
+      lens = held && currentSpecies() === 'bee';
+    },
+    toggleMute(): void {
+      if (audio.state === 'locked') audio.unlock();
+      else audio.toggleMute();
+    },
+    pluck(): void {
+      if (currentSpecies() === 'spider') input.requestPluck();
+    },
+    land(): void {
+      if (currentSpecies() === 'bee') input.requestLand();
+    },
+    crouch(): void {
+      if (currentSpecies() === 'human') input.requestCrouchToggle();
+    },
+  };
+  const hud = bindHud(canvas, input, actions);
+
+  const unlock = (event: Event): void => {
+    const target = event.target;
+    if (target instanceof HTMLElement && target.id === 'mute') return;
+    if (event instanceof KeyboardEvent && event.code === 'KeyM') return;
+    audio.unlock();
+  };
+  window.addEventListener('pointerdown', unlock, true);
+  window.addEventListener('keydown', unlock, true);
+  window.addEventListener('blur', () => {
+    focused = false;
+  });
+  window.addEventListener('focus', () => {
+    focused = true;
+  });
+
+  canvas.addEventListener('webglcontextlost', (event) => {
+    event.preventDefault();
+    contextAvailable = false;
+    document.body.dataset.webgl = 'lost';
+    canvas.dataset.ready = 'false';
+    errorMessage.hidden = false;
+    errorMessage.textContent = 'Se interrumpió la vista 3D. Esperando a que el navegador la recupere.';
+  });
+  canvas.addEventListener('webglcontextrestored', () => {
+    contextAvailable = true;
+    composer.rebuild();
+    document.body.dataset.webgl = 'ok';
+    errorMessage.hidden = true;
+  });
+
+  const resize = (): void => {
+    const width = Math.max(1, viewport.clientWidth);
+    const height = Math.max(1, viewport.clientHeight);
+    renderer.setPixelRatio(software || width < 800 ? 1 : Math.min(window.devicePixelRatio, 1.5));
+    renderer.setSize(width, height, false);
+    canvas.style.width = '100%';
+    canvas.style.height = '100%';
+    composer.setSize(Math.floor(width * renderer.getPixelRatio()), Math.floor(height * renderer.getPixelRatio()));
+    camera.aspect = width / Math.max(1, height);
+    camera.updateProjectionMatrix();
+  };
+  resize();
+  window.addEventListener('resize', resize);
+
+  const reducedNow = (): boolean => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const touchNow = (): boolean => window.matchMedia('(pointer: coarse)').matches || window.innerWidth < 800;
+
+  function currentSpecies(): Species {
+    return phase.kind === 'explore' ? phase.species : phase.to;
+  }
+
+  function beginSpecies(next: Species): void {
+    const from = currentSpecies();
+    if (phase.kind === 'explore' && from === next) return;
+    if (reducedNow()) {
+      phase = { kind: 'explore', species: next };
+      lens = false;
+      return;
+    }
+    copyPose(rendered, transitionFrom);
+    phase = { kind: 'transition', from, to: next, start: clock, duration: TRANSITION_SECONDS * 1000 };
+    lens = false;
+  }
+
+  function embodiedPose(): Pose {
+    const species = currentSpecies();
+    switch (species) {
+      case 'human':
+        return human.pose;
+      case 'bee':
+        return bee.pose;
+      case 'spider':
+        return spider.pose;
+      default:
+        return assertNever(species);
+    }
+  }
+
+  function frame(now: number): void {
+    const dt = Math.min(0.05, Math.max(0, (now - previous) / 1000));
+    previous = now;
+    clock = now;
+    frameMs = frameMs * 0.85 + dt * 1000 * 0.15;
+    const reduced = reducedNow();
+    try {
+      if (contextAvailable) {
+        step(dt, reduced);
+        renderFrame();
+      }
+    } catch {
+      contextAvailable = false;
+      errorMessage.hidden = false;
+      errorMessage.textContent = 'Se interrumpió la vista 3D. Esperando a que el navegador la recupere.';
+    }
+    publish(reduced);
+    requestAnimationFrame(frame);
+  }
+
+  function step(dt: number, reduced: boolean): void {
+    const species = currentSpecies();
+    const rate = reduced ? 0 : species === 'bee' && phase.kind === 'explore' ? BEE_TIME_SCALE : 1;
+    if (timeline.advance(dt * rate)) garden.web.reset(timeline.time, flyPhase(timeline.time));
+    const phaseName = flyPhase(timeline.time);
+    if (phase.kind === 'transition') {
+      input.drainEdges();
+      const progress = (clock - phase.start) / phase.duration;
+      if (progress >= 1) {
+        phase = { kind: 'explore', species: phase.to };
+        copyPose(embodiedPose(), rendered);
+      } else {
+        mixPose(transitionFrom, embodiedPose(), progress, rendered);
+      }
+    }
+    if (phase.kind === 'explore') {
+      switch (phase.species) {
+        case 'human':
+          human.update(dt, input, reduced);
+          break;
+        case 'bee':
+          bee.update(dt, input, timeline.time, garden.flowers, garden.bounds, reduced);
+          break;
+        case 'spider': {
+          const plucked = spider.update(input, phaseName);
+          if (plucked) {
+            echo = plucked;
+            pluckStrength = plucked === 'strong' ? 1 : 0.55;
+            pluckAzimuth = spider.pose.yaw;
+          }
+          break;
+        }
+        default:
+          assertNever(phase.species);
+      }
+      copyPose(embodiedPose(), rendered);
+    }
+    pluckStrength *= reduced ? 1 : 0.92;
+    applyCamera(camera, rendered);
+    garden.update(timeline.time, dt, reduced, species, spider.node(), layers && species === 'human', camera);
+    const beeVision = visionAmount(phase, lens);
+    sensoryUniforms.uBeeVision.value = beeVision;
+    sensoryUniforms.uHumanLens.value = lens && species === 'bee' ? 1 : 0;
+    sensoryUniforms.uLayers.value = layers && species === 'human' && !lens ? 1 : 0;
+    const showSky = (beeVision > 0.05 || (layers && species === 'human')) && sensoryUniforms.uHumanLens.value < 0.5;
+    garden.dome.setVisibility(showSky ? 1 : 0);
+    const audioFrame: AudioFrame = {
+      species,
+      thrust: bee.thrust,
+      landed: bee.landed,
+      wind: windStrength(timeline.time),
+      yaw: rendered.yaw,
+      flyPhase: phaseName,
+      flyAzimuth: garden.actors.flyAzimuth(rendered.position),
+      pluckAzimuth: pluckStrength > 0.05 ? pluckAzimuth : null,
+      pluckStrength,
+    };
+    audio.update(audioFrame);
+  }
+
+  function renderFrame(): void {
+    const width = window.innerWidth;
+    const dofScale = width < 800 ? 0.35 : 1;
+    const beeTint = sensoryUniforms.uBeeVision.value * (1 - sensoryUniforms.uHumanLens.value);
+    composer.render(garden.scene, camera, rendered.focus, rendered.dof * dofScale, rendered.desaturate, beeTint);
+  }
+
+  function publish(reduced: boolean): void {
+    const species = currentSpecies();
+    const phaseKind = phase.kind;
+    hud.sync({
+      species,
+      phase: phaseKind,
+      time: timeline.time,
+      layers,
+      lens: lens && species === 'bee',
+      landed: bee.landed,
+      audio: audio.state,
+      echo,
+      reduced,
+      touch: touchNow(),
+      enabled: contextAvailable,
+    });
+    document.body.dataset.timeline = timeline.time.toFixed(2);
+    document.body.dataset.fly = flyPhase(timeline.time);
+    document.body.dataset.landed = String(bee.landed);
+    document.body.dataset.pluckEcho = echo;
+    document.body.dataset.spiderNode = String(spider.node());
+    document.body.dataset.beeVision = sensoryUniforms.uBeeVision.value.toFixed(2);
+    document.body.dataset.focus = focused ? 'here' : 'away';
+    document.body.dataset.quality = window.innerWidth < 800 ? 'mobile' : 'desktop';
+    document.body.dataset.webgl = contextAvailable ? 'ok' : 'lost';
+    canvas.dataset.pose = `${rendered.position.x.toFixed(3)},${rendered.position.y.toFixed(3)},${rendered.position.z.toFixed(3)},${rendered.yaw.toFixed(3)},${rendered.pitch.toFixed(3)}`;
+    canvas.dataset.near = rendered.near.toFixed(4);
+    canvas.dataset.far = rendered.far.toFixed(2);
+    canvas.dataset.species = species;
+    canvas.dataset.frameMs = frameMs.toFixed(2);
+    canvas.dataset.post = composer.mode;
+    canvas.dataset.uvPetals = String(garden.uvPetals);
+    canvas.dataset.drawCalls = String(renderer.info.render.calls);
+    canvas.dataset.triangles = String(renderer.info.render.triangles);
+    canvas.dataset.geometries = String(renderer.info.memory.geometries);
+    canvas.dataset.textures = String(renderer.info.memory.textures);
+    canvas.dataset.ready = contextAvailable ? 'true' : 'false';
+    canvas.setAttribute('aria-label', ariaLabel(species));
+  }
+
+  resize();
+  requestAnimationFrame(frame);
+}
+
+function visionAmount(phase: Phase, lens: boolean): number {
+  if (lens) return 0;
+  if (phase.kind === 'explore') return phase.species === 'bee' ? 1 : 0;
+  const from = phase.from === 'bee' ? 1 : 0;
+  const to = phase.to === 'bee' ? 1 : 0;
+  const progress = Math.min(1, Math.max(0, (performance.now() - phase.start) / phase.duration));
+  return from + (to - from) * progress;
+}
+
+function applyCamera(camera: PerspectiveCamera, pose: Pose): void {
+  camera.position.copy(pose.position);
+  camera.fov = pose.fov;
+  camera.near = pose.near;
+  camera.far = pose.far;
+  camera.aspect = Math.max(0.2, camera.aspect);
+  camera.updateProjectionMatrix();
+  LOOK.set(
+    pose.position.x - Math.sin(pose.yaw) * Math.cos(pose.pitch),
+    pose.position.y + Math.sin(pose.pitch),
+    pose.position.z - Math.cos(pose.yaw) * Math.cos(pose.pitch),
+  );
+  camera.up.set(0, 1, 0);
+  camera.lookAt(LOOK);
+  camera.updateMatrixWorld();
+}
+
+function ariaLabel(species: Species): string {
+  switch (species) {
+    case 'human':
+      return 'Jardín de tarde a escala humana. Camina y, si quieres, muestra las capas de señales.';
+    case 'bee':
+      return 'Vuelo de abeja con contraste ultravioleta traducido a color. Mantén Tab para la lente humana.';
+    case 'spider':
+      return 'Araña sobre su red horizontal. Pulsa un hilo para sentir el eco de la presa.';
+    default:
+      return assertNever(species);
+  }
+}
+
+function rendererLabel(gl: WebGLRenderingContext): string {
+  const extension = gl.getExtension('WEBGL_debug_renderer_info');
+  if (!extension) return '';
+  return String(gl.getParameter(extension.UNMASKED_RENDERER_WEBGL));
+}

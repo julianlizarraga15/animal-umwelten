@@ -1,6 +1,13 @@
 # Project status
 
-Handoff updated: 2026-11-28.
+Handoff updated: 2026-11-29.
+
+## Project goal
+
+Approximate what it might feel like to be a honeybee or a spider in the same
+garden you first explore as a human. The [project goal](README.md#project-goal)
+describes the intended first-person experience and the limits of a screen and
+the available evidence.
 
 ## Deployment
 
@@ -11,35 +18,41 @@ completed on 2026-11-28.
 
 ## Current application
 
-Umwelt Explorer opens in a planted afternoon courtyard. Leaves drift and the
-bee's wings keep moving until the visitor asks for reduced motion. Choosing
-the flower plays a short flight: the camera arcs in, the bee darts ahead, and
-both settle close to the head. From there the visitor can look around. The
-UV contrast remains an explicit control on the upper petals. The silk spiral,
-spider, and glowing window stay the second subject. Specimen captions and
-lesson controls stay hidden until arrival. Renderings remain explanatory and
-do not claim literal animal subjective experience. The right-hand plaster and
-the door are still simpler than `docs/art-direction/jardin-de-la-tarde.png`.
+The app is one deterministic 60-second courtyard at metric scale. A visitor
+walks it at 1.65 m, flies it as a honeybee, or stands on the horizontal web as
+a spider, and can rewind or switch bodies during that same minute. Bee vision
+is a whole-garden spectral shader plus a polarization dome. The spider view
+uses a mass-spring web, plucking, macro blur, and HRTF thread audio. Returning
+to the human body can show "Capas del jardín". The Spanish drawer separates
+documented evidence, screen/audio translation, and poetic license.
+
+Code is split into `src/world/`, `src/umwelt/`, `src/controllers/`, and
+`src/ui/`. `src/main.ts` only starts the session. Insects are named groups so a
+glTF body could replace the procedural one later. A follow-up art and shader
+pass replaced the cone grid and floating blades with tiled paving, running-bond
+bricks, mullioned window framing, anchored basal rosettes, purple salvia, white
+yarrow, climbing wall vines, a sharp violet/yellow UV bullseye in linear space,
+and finer luminous silk threads with clear turquoise/amber signal coloring in
+both spider view and "Capas del jardín".
 
 ## Validation
 
-On 2026-11-28, typecheck, the Pages build, and `npm run check:browser` on
-Windows passed. The browser suite covered the flower flight, UV switching,
-reverse-petal inspection, web sectors, touch, reduced motion, and WebGL
-recovery. Captures and metadata are in `test-results/patio/`. The build
-retains its existing chunk-size warning.
-
-Chromium loaded the public URL at 1440×1000 and 390×844 with no request or
-page errors. Both viewports completed the flower approach, switched to UV
-contrast, and opened the web challenge. Physical phones remain untested.
+On 2026-11-29 (after the art and shader pass), `npm run typecheck`,
+`npm run build`, and `npm run check:browser` passed on Windows. The build still
+prints the existing chunk-size warning (about 625 kB, gzip about 162 kB). The
+browser suite used Chromium's SwiftShader and covered walking, bee flight, Tab
+human-lens blend, landing, spider plucking, fly capture at 40 s, rewind, garden
+layers, reduced motion, focus loss, WebGL loss and recovery, a forced WebGL
+init failure, and emulated touch. Desktop post mode was `bloom-dof`. Captures
+are in `test-results/patio/`. Physical phones were not tested. SwiftShader
+frame times are not a 60 fps hardware measurement.
 
 ## Next actions
 
-1. Break up the remaining bare plaster on the right wall and give the door a
-   thicker recess.
-2. Try the opening with a first-time visitor and ask them to name the place
-   and both lessons before interacting.
+1. Have a first-time visitor try human, bee, and spider on the same minute and
+   say which cue guided them.
+2. Bring the courtyard closer to `docs/art-direction/jardin-de-la-tarde.png`
+   without giving up the spectral materials or the metric scale.
 3. Check the same composition on a physical phone if mobile sign-off matters.
 
-The patio plan is `docs/plans/20261123-bee-flight.md`. The hosting plan is
-`docs/plans/20261128-public-hosting.md`.
+The embodied-minute plan is `docs/plans/20261129-first-person-umwelten.md`.

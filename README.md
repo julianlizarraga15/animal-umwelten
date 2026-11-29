@@ -1,10 +1,29 @@
 # Umwelt Explorer
 
-Explore a small patio corner from a first-person viewpoint, approach one
-schematic flower or horizontal spider web, and compare bee-relevant UV contrast
-and a vibration-direction encoding with human references. Inspired by Ed Yong's *An Immense World*. The interface is in Spanish.
-False colors explain a documented signal and do not reproduce an animal's
-subjective experience.
+## Project goal
+
+Umwelt Explorer asks what it might feel like to be another animal. It uses a
+screen to give visitors a first-person approximation of what an animal can
+sense, what stands out, and how those signals guide what it does.
+
+The intended experience starts with a human view of one garden. Then you
+explore that same place as a honeybee and as a web-building spider. You can
+look around, notice different cues, and respond to what happens. The honeybee
+and the spider are the full scope for now.
+
+Use scientific evidence to guide what the experience represents. A screen can
+translate signals such as vibrations into forms we can perceive. Those
+translations are design choices, and gaps in the evidence limit what we can
+say about how the animal experiences the world.
+
+## Current prototype
+
+One afternoon minute in a metric courtyard, inhabited as a human (1.65 m), a
+honeybee, or an orb-weaving spider. Walk, fly, or move along the web; rewind
+the minute; and open the Spanish drawer that separates documented evidence,
+screen and audio translation, and poetic license. The picture is not a claim
+about animal subjective experience. The project is inspired by Ed Yong's
+*An Immense World*.
 
 [Open Umwelt Explorer](https://julianlizarraga15.github.io/animal-umwelten/).
 GitHub Pages publishes the production build after pushes to `main`.
@@ -19,21 +38,16 @@ npm run dev
 ```
 
 Open the local URL printed by Vite, usually http://localhost:5173. File polling is
-enabled for this Windows-mounted WSL checkout. Drag on the canvas or use the
-directional buttons (or arrow keys when the canvas is focused) to look around
-from your current position. Click or tap the flower—or press "Acercarse a la
-flor"—to approach the upper petals, and "Volver al patio" to cancel travel or
-return. The opening uses "Referencia humana"; at the flower, radio controls
-appear for switching between "Referencia humana" and "Contraste UV". Arrow keys
-change a focused radio selection.
+enabled for this Windows-mounted WSL checkout. The interface is in Spanish.
 
-Choose "Acercarse a la red" or tap the web to explore the second signal. At the
-web, tap a location or use the four numbered sector buttons. "Buscar una mosca"
-starts a challenge with the insect hidden in both modes. Follow the strongest
-highlighted radius, choose its numbered sector, and retry or repeat the signal
-as needed. The insect appears after a correct answer. Switching representations
-preserves the round. Leaving the web cancels it. The fixed web camera keeps the
-numbered controls aligned with the scene. Reduced motion uses a static cue.
+Walk with WASD, look by dragging, and switch bodies with 1, 2, and 3 (or the
+Humano / Abeja / Araña buttons). R rewinds the shared minute. As the bee, W
+thrusts, Space climbs, X descends, F lands, and holding Tab blends back to
+human color. As the spider, W and S move along silk, A and D change radial, and
+Space plucks. "Capas del jardín" overlays the translated signals on the human
+view. "¿Qué es real y qué es traducción?" opens the evidence drawer. The first
+gesture unlocks sound; "Sonido" mutes it. Reduced motion snaps body changes and
+holds the minute. Narrow screens show touch buttons instead of the keyboard hint.
 
 ## Check the application
 

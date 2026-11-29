@@ -1,5 +1,13 @@
 # History
 
+## 2026-11-29: One minute, three bodies
+
+Replaced the patio quiz with a metric courtyard and three embodied controllers:
+walking, bee flight with a garden-wide spectral shader, and movement on a
+mass-spring web. The Spanish drawer separates evidence, translation, and
+poetic license. Typecheck, the production build, and `npm run check:browser`
+passed on Windows with SwiftShader. Not committed or deployed.
+
 ## 2026-11-28: Publish Umwelt Explorer
 
 Deployed the patio to [GitHub Pages](https://julianlizarraga15.github.io/animal-umwelten/).

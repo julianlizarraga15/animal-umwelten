@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
 import { preview } from 'vite';
-import { verifySpiderWeb, verifyWebTouch } from './verify-spider-web.mjs';
-import { measureFirstScreen, pixelDifference, pixelStats, readRenderStats } from './scene-page.mjs';
+import { measureFirstScreen, pixelDifference, readRenderStats } from './scene-page.mjs';
+import { verifySpiderEmbodiment } from './verify-spider-web.mjs';
 
 const output = 'test-results/patio';
 await mkdir(output, { recursive: true });
@@ -16,9 +16,9 @@ const observations = [];
 const transferred = [];
 let desktopFirstScreen;
 let mobileFirstScreen;
-let patioRenderStats;
-let flowerRenderStats;
-let webEvidence;
+let humanStats;
+let beeStats;
+let spiderEvidence;
 
 try {
   browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
@@ -37,197 +37,149 @@ try {
     const url = response.url();
     if (!url.startsWith('http://127.0.0.1:4174')) transferred.push(url);
   });
-
   await page.addInitScript(() => {
     window.sceneCounters = { raf: 0, draw: 0 };
     const originalRaf = window.requestAnimationFrame;
     window.requestAnimationFrame = (callback) => {
       window.sceneCounters.raf++;
-      return originalRaf.call(window, timestamp => callback(window.sceneHoldTime ?? timestamp));
+      return originalRaf.call(window, (timestamp) => callback(window.sceneHoldTime ?? timestamp));
     };
-    for (const method of ['drawArrays', 'drawElements', 'drawArraysInstanced', 'drawElementsInstanced']) {
-      const original = WebGL2RenderingContext.prototype[method];
-      WebGL2RenderingContext.prototype[method] = function (...args) {
-        window.sceneCounters.draw++;
-        return original.apply(this, args);
-      };
-    }
   });
   await page.goto('http://127.0.0.1:4174');
   const canvas = page.locator('canvas');
   await canvas.waitFor({ state: 'visible' });
-  await page.waitForFunction(() => document.querySelector('canvas')?.dataset.ready === 'true');
+  await page.waitForFunction(() => document.querySelector('canvas')?.dataset.ready === 'true', null, { timeout: 60000 });
   const settle = () => page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   await settle();
   desktopFirstScreen = await measureFirstScreen(page);
   assert.equal(desktopFirstScreen.scrollY, 0, 'Desktop starts at the top');
   assert(desktopFirstScreen.viewportBottom <= desktopFirstScreen.innerHeight, 'Desktop viewport fits the first screen');
-  assert(desktopFirstScreen.selectorBottom <= desktopFirstScreen.innerHeight, 'Desktop comparison selector fits the first screen');
+  assert(desktopFirstScreen.selectorBottom <= desktopFirstScreen.innerHeight, 'Desktop species switch fits the first screen');
+  assert(desktopFirstScreen.sceneBarBottom <= desktopFirstScreen.innerHeight, 'Desktop HUD fits the first screen');
   assert(desktopFirstScreen.scrollWidth <= desktopFirstScreen.innerWidth, 'Desktop has no horizontal overflow');
   assert.equal(desktopFirstScreen.occluders, 0, 'No element covers the viewport');
-  patioRenderStats = await readRenderStats(page);
+  assert.equal(await page.evaluate(() => document.body.dataset.species), 'human', 'Opens in the human body');
+  assert.equal(await page.evaluate(() => document.body.dataset.phase), 'explore', 'Opens ready to walk');
+  assert(Number(await canvas.getAttribute('data-near')) > 0.02, 'Human near plane matches walking scale');
+  assert.equal(await canvas.getAttribute('data-uv-petals'), 'true', 'Rudbeckia petals carry the UV guide');
+  humanStats = await readRenderStats(page);
+  const post = await canvas.getAttribute('data-post');
+  assert(post === 'bloom-dof' || post === 'direct', `Post mode is reported (${post})`);
+  observations.push(`Desktop post mode: ${post}.`);
 
-  const human = page.getByRole('radio', { name: 'Referencia humana', exact: true });
-  const uv = page.getByRole('radio', { name: 'Contraste UV', exact: true });
-  const approachBtn = page.getByRole('button', { name: 'Acercarse a la flor', exact: true });
-  const returnBtn = page.getByRole('button', { name: 'Volver al patio', exact: true });
-  const lookLeft = page.getByRole('button', { name: 'Mirar a la izquierda', exact: true });
-  const lookRight = page.getByRole('button', { name: 'Mirar a la derecha', exact: true });
-
-  assert(await page.locator('input[name="view"][value="human"]').isChecked(), 'Human-reference mode is initially selected for the art-directed overview');
-  assert.equal(await page.evaluate(() => document.body.dataset.camera), 'patio', 'Starts at patio viewpoint');
-  assert(await approachBtn.isEnabled(), 'Approach button is enabled in patio');
-  assert(await returnBtn.isDisabled(), 'Return button is disabled in patio');
-
-  await page.screenshot({ path: `${output}/patio-human-desktop.png`, fullPage: true });
-  const lessonToggle = page.getByRole('button', { name: /La ciencia/ });
-  await lessonToggle.click();
-  assert(await page.locator('#lesson-drawer').evaluate(dialog => dialog.open), 'Science drawer opens as a modal dialog');
-  await page.screenshot({ path: `${output}/lesson-drawer-desktop.png`, fullPage: true });
+  await page.screenshot({ path: `${output}/human-garden-desktop.png`, fullPage: true });
+  const science = page.getByRole('button', { name: '¿Qué es real y qué es traducción?' });
+  await science.click();
+  assert(await page.locator('#science-drawer').evaluate((dialog) => dialog.open), 'Science drawer opens');
+  await page.screenshot({ path: `${output}/science-drawer-desktop.png`, fullPage: true });
+  assert(await page.getByRole('link', { name: /Horth/ }).isVisible(), 'Floral source is in the drawer');
+  assert(await page.getByRole('link', { name: /Hung/ }).isVisible(), 'Spider source is in the drawer');
+  assert(await page.getByRole('heading', { name: 'Licencias poéticas' }).isVisible(), 'Poetic licenses are separated');
   await page.keyboard.press('Escape');
-  assert(!(await page.locator('#lesson-drawer').evaluate(dialog => dialog.open)), 'Escape dismisses the science drawer');
-  assert(await lessonToggle.evaluate(button => button === document.activeElement), 'Closing the drawer restores focus to its trigger');
-  const patioInitial = await canvas.screenshot();
-  const patioPose = await canvas.getAttribute('data-pose');
+  assert(!(await page.locator('#science-drawer').evaluate((dialog) => dialog.open)), 'Escape closes the drawer');
 
-  await lookLeft.focus();
-  await page.keyboard.press('Enter');
-  await settle();
-  assert(!patioInitial.equals(await canvas.screenshot()), 'Keyboard look-left changes camera orientation');
-  assert.notEqual(await canvas.getAttribute('data-pose'), patioPose, 'Keyboard look-left changes the patio pose');
-  assert.equal(await page.evaluate(() => document.body.dataset.camera), 'patio', 'Looking around stays in patio state');
-  await lookRight.click();
-  await settle();
-  assert.equal(await canvas.getAttribute('data-pose'), patioPose, 'Opposite look button restores the patio pose');
-
+  const pose = await canvas.getAttribute('data-pose');
+  const beforeLook = await canvas.screenshot();
   const bounds = await canvas.boundingBox();
   assert(bounds, 'Canvas has a visible bounding box');
-  const cx = bounds.x + bounds.width * 0.5;
-  const cy = bounds.y + bounds.height * 0.48;
-  await page.mouse.move(cx, cy);
+  await page.mouse.move(bounds.x + bounds.width * 0.5, bounds.y + bounds.height * 0.45);
   await page.mouse.down();
-  await page.mouse.move(cx + 80, cy + 25, { steps: 8 });
+  await page.mouse.move(bounds.x + bounds.width * 0.5 + 90, bounds.y + bounds.height * 0.45 + 20, { steps: 8 });
   await page.mouse.up();
   await settle();
-  assert(!patioInitial.equals(await canvas.screenshot()), 'Pointer drag looks around the patio');
-  assert.equal(await page.evaluate(() => document.body.dataset.camera), 'patio', 'Pointer drag does not trigger approach');
+  assert.notEqual(await canvas.getAttribute('data-pose'), pose, 'Pointer drag changes the human pose');
+  assert(!beforeLook.equals(await canvas.screenshot()), 'Pointer drag changes the picture');
 
-  await approachBtn.click();
-  assert.equal(await page.evaluate(() => document.body.dataset.camera), 'approaching', 'Approach button starts travel');
-  assert(await approachBtn.isDisabled(), 'Approach button is disabled during travel');
-  await returnBtn.click();
-  await page.waitForFunction(() => document.body.dataset.camera === 'patio');
+  await page.keyboard.down('KeyW');
+  await page.waitForTimeout(250);
+  await page.keyboard.up('KeyW');
   await settle();
-  assert.equal(await page.evaluate(() => document.body.dataset.camera), 'patio', 'Return button cancels approach and returns to patio');
+  assert.notEqual(await canvas.getAttribute('data-pose'), pose, 'Walking changes the human pose');
 
-  await page.mouse.click(bounds.x + bounds.width * 0.385, bounds.y + bounds.height * 0.48);
-  await page.waitForFunction(() => document.body.dataset.camera === 'flower');
+  await page.locator('#species-bee').click();
+  await page.waitForFunction(() => document.body.dataset.species === 'bee' && document.body.dataset.phase === 'explore');
   await settle();
-  assert.equal(await page.evaluate(() => document.body.dataset.camera), 'flower', 'Clicking the flower completes approach');
-  assert(await returnBtn.isEnabled(), 'Return button is enabled at the flower');
-
-  await page.screenshot({ path: `${output}/flower-uv-desktop.png`, fullPage: true });
-  const flowerHuman = await canvas.screenshot();
-  flowerRenderStats = await readRenderStats(page);
-
-  await uv.check();
-  await settle();
-  const flowerUv = await canvas.screenshot();
-  assert(!flowerHuman.equals(flowerUv), 'Switching to UV changes upper petal rendering at fixed pose');
-  await page.screenshot({ path: `${output}/flower-uv-desktop.png`, fullPage: true });
-  await human.check();
-  await page.screenshot({ path: `${output}/flower-human-desktop.png`, fullPage: true });
-
-  for (let i = 0; i < 5; i++) {
-    await uv.check();
-    await human.check();
-  }
-  const uvPose = await canvas.getAttribute('data-pose');
-  await uv.check();
-  await settle();
-  assert.equal(await canvas.getAttribute('data-pose'), uvPose, 'Repeated mode toggles keep the flower pose');
-  assert.equal(await page.evaluate(() => document.body.dataset.view), 'uv', 'Repeated mode toggles keep the UV rendering');
-
-  await uv.focus();
-  await page.keyboard.press('ArrowUp');
-  assert(await human.isChecked(), 'Keyboard radio selection switches to human mode');
-  await page.keyboard.press('ArrowDown');
-  assert(await uv.isChecked(), 'Keyboard radio selection returns to UV mode');
-  await human.check();
-
-  await returnBtn.click();
-  await page.waitForFunction(() => document.body.dataset.camera === 'patio');
-  await settle();
+  const beeNear = Number(await canvas.getAttribute('data-near'));
+  assert(beeNear < 0.01 && beeNear > 0.0005, `Bee near plane matches a 15 mm body (${beeNear})`);
+  assert.equal(await page.evaluate(() => document.body.dataset.beeVision), '1.00', 'Bee spectral hook is fully on');
+  beeStats = await readRenderStats(page);
+  await page.screenshot({ path: `${output}/bee-flight-desktop.png`, fullPage: true });
 
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await approachBtn.click();
-  assert.equal(await page.evaluate(() => document.body.dataset.camera), 'flower', 'Reduced motion snaps immediately to flower');
   await settle();
-  await returnBtn.click();
-  assert.equal(await page.evaluate(() => document.body.dataset.camera), 'patio', 'Reduced motion snaps immediately back to patio');
-  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  const beePose = await canvas.getAttribute('data-pose');
+  const beeShot = await canvas.screenshot();
+  await page.keyboard.down('Tab');
+  await page.waitForFunction(() => document.body.dataset.humanLens === '1');
+  await settle();
+  assert.equal(await canvas.getAttribute('data-pose'), beePose, 'Human lens keeps the bee pose');
+  const lensShot = await canvas.screenshot();
+  const lensDifference = await pixelDifference(page, beeShot, lensShot);
+  assert(lensDifference > 0.01, `Tab blends back toward human vision (${lensDifference})`);
+  await page.screenshot({ path: `${output}/bee-human-lens-desktop.png`, fullPage: true });
+  await page.keyboard.up('Tab');
+  await page.waitForFunction(() => document.body.dataset.humanLens === '0');
+  await page.locator('#land').click();
+  await page.waitForFunction(() => document.body.dataset.landed === 'true');
+
+  spiderEvidence = await verifySpiderEmbodiment(page);
+  await writeFile(`${output}/spider-web-desktop.png`, spiderEvidence.caught);
+
+  await page.locator('#species-human').click();
+  await page.waitForFunction(() => document.body.dataset.species === 'human' && document.body.dataset.phase === 'explore');
+  await settle();
+  const humanShot = await canvas.screenshot();
+  await page.locator('#layers').click();
+  await page.waitForFunction(() => document.body.dataset.layers === 'on');
+  await settle();
+  const layersDifference = await pixelDifference(page, humanShot, await canvas.screenshot());
+  assert(layersDifference > 0.005, `Garden layers change the human view (${layersDifference})`);
+  await page.screenshot({ path: `${output}/human-layers-desktop.png`, fullPage: true });
+  assert.equal(await page.evaluate(() => document.body.dataset.fly), 'waiting', 'Rewind returns the fly to the window');
+
+  const frameMs = Number(await canvas.getAttribute('data-frame-ms'));
+  assert(frameMs > 0 && frameMs < 2000, `Frames keep advancing (${frameMs} ms)`);
 
   await page.setViewportSize({ width: 390, height: 844 });
   await settle();
-  await page.evaluate(() => window.scrollTo(0, 0));
   mobileFirstScreen = await measureFirstScreen(page);
-  assert(mobileFirstScreen.viewportBottom <= mobileFirstScreen.innerHeight, 'Mobile viewport fits the first screen');
-  assert(mobileFirstScreen.selectorBottom <= mobileFirstScreen.innerHeight, 'Mobile comparison selector fits the first screen');
-  assert(mobileFirstScreen.sceneBarBottom <= mobileFirstScreen.innerHeight, 'Mobile scene controls fit the first screen');
+  assert(mobileFirstScreen.viewportBottom <= mobileFirstScreen.innerHeight, 'Mobile viewport fits');
+  assert(mobileFirstScreen.sceneBarBottom <= mobileFirstScreen.innerHeight, 'Mobile HUD fits');
+  assert(mobileFirstScreen.scrollWidth <= mobileFirstScreen.innerWidth, 'Mobile has no horizontal overflow');
   assert(mobileFirstScreen.smallestTarget.width >= 36 && mobileFirstScreen.smallestTarget.height >= 36, 'Mobile targets are at least 36px');
-  assert.equal(mobileFirstScreen.occluders, 0, 'No element covers the mobile viewport');
-  const dimensions = await page.evaluate(() => ({
-    viewport: innerWidth,
-    page: document.documentElement.scrollWidth,
-    canvas: {
-      width: document.querySelector('canvas')?.width ?? 0,
-      height: document.querySelector('canvas')?.height ?? 0,
-    },
-  }));
-  assert(dimensions.page <= dimensions.viewport, 'Narrow layout has no horizontal overflow');
-  assert(dimensions.canvas.width > 0 && dimensions.canvas.height > 0, 'Canvas resizes with nonzero drawing area');
-  await page.screenshot({ path: `${output}/patio-human-mobile.png`, fullPage: true });
+  assert.equal(mobileFirstScreen.occluders, 0, 'No element covers the mobile view');
+  assert.equal(await page.evaluate(() => document.body.dataset.quality), 'mobile', 'Narrow viewport uses the lighter quality path');
+  await page.screenshot({ path: `${output}/human-garden-mobile.png`, fullPage: true });
 
-  await approachBtn.click();
-  await page.waitForFunction(() => document.body.dataset.camera === 'flower');
-  await settle();
-  await page.getByRole('radio', { name: 'Referencia humana', exact: true }).check();
-  await page.screenshot({ path: `${output}/flower-human-mobile.png`, fullPage: true });
-  await returnBtn.click();
-  await page.waitForFunction(() => document.body.dataset.camera === 'patio');
-  await settle();
+  await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+  await page.waitForFunction(() => document.body.dataset.focus === 'away');
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await page.waitForFunction(() => document.body.dataset.focus === 'here');
 
   const lossState = await page.evaluate(async () => {
     const el = document.querySelector('canvas');
     const ext = el?.getContext('webgl2')?.getExtension('WEBGL_lose_context');
     if (!ext) throw new Error('Context-loss extension unavailable');
-    let eventCamera;
-    el.addEventListener('webglcontextlost', () => eventCamera = document.body.dataset.camera, { once: true, capture: true });
-    window.sceneHoldTime = performance.now();
-    document.querySelector('#approach').click();
+    el.addEventListener('webglcontextlost', (event) => event.preventDefault(), { once: true });
+    const species = document.body.dataset.species;
     ext.loseContext();
-    await new Promise((resolve) => setTimeout(resolve, 100));
-    const state = {
-      eventCamera,
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    const lost = {
+      species,
       messageVisible: !(document.querySelector('#webgl-error')?.hidden ?? true),
-      buttonsDisabled: [...document.querySelectorAll('.camera-controls button')].every((b) => b.disabled),
-      cameraState: document.body.dataset.camera,
+      controlsDisabled: [...document.querySelectorAll('.hud button, #mute')].every((button) => button.disabled),
+      scienceEnabled: !document.querySelector('#science-toggle')?.disabled,
     };
-    window.sceneHoldTime = null;
     ext.restoreContext();
-    return state;
+    return lost;
   });
-  assert.equal(lossState.eventCamera, 'approaching', 'Actual context-loss event interrupts active flower travel');
-  assert(lossState.messageVisible && lossState.buttonsDisabled, 'Context loss displays recovery guidance and disables controls');
-  assert.equal(lossState.cameraState, 'patio', 'Interrupted travel resets cleanly to stationary patio state');
-  await page.waitForFunction(() => document.querySelector('#webgl-error')?.hidden && !document.querySelector('canvas')?.hidden);
-  await settle();
-  assert.equal(await page.evaluate(() => document.body.dataset.camera), 'patio', 'Interrupted travel does not resume after restoration');
-  assert(await approachBtn.isEnabled(), 'Approach button is usable again after context restoration');
+  assert.equal(lossState.species, 'human', 'Context loss keeps the current body');
+  assert(lossState.messageVisible && lossState.controlsDisabled && lossState.scienceEnabled, 'Context loss explains recovery and leaves the science drawer available');
+  await page.waitForFunction(() => document.querySelector('#webgl-error')?.hidden && document.querySelector('canvas')?.dataset.ready === 'true');
+  assert.equal(await page.evaluate(() => document.body.dataset.species), 'human', 'Restoration stays in the human body');
+  assert(await page.locator('#species-bee').isEnabled(), 'Species switch works after context restoration');
 
-  webEvidence = await verifySpiderWeb({ page, output, observations });
-
-  observations.push('Desktop and narrow viewports render patio and flower; look-around, drag-vs-click, approach, cancel, return, reduced motion, 5 mode toggles, and context-loss recovery pass.');
+  observations.push('Human walk, bee flight, Tab lens, landing, spider pluck, fly capture, layers, rewind, reduced motion, focus, and context restoration pass.');
 
   const fallback = await context.newPage();
   await fallback.addInitScript(() => {
@@ -239,63 +191,39 @@ try {
   });
   await fallback.goto('http://127.0.0.1:4174');
   await fallback.locator('#webgl-error').waitFor({ state: 'visible' });
-  assert(await fallback.locator('.viewport-footer button, .viewport-footer input').evaluateAll(controls => controls.every(control => control.disabled)), 'Initialization failure disables every scene control');
-  await fallback.getByRole('button', { name: /La ciencia/ }).click();
-  assert(await fallback.getByRole('link', { name: /Horth/ }).isVisible(), 'Scientific sources remain available without WebGL');
+  assert(await fallback.locator('.hud button, .hud input, #mute').evaluateAll((controls) => controls.every((control) => control.disabled)), 'Initialization failure disables scene controls');
+  await fallback.getByRole('button', { name: '¿Qué es real y qué es traducción?' }).click();
+  assert(await fallback.getByRole('link', { name: /Horth/ }).isVisible(), 'Sources remain available without WebGL');
   await fallback.screenshot({ path: `${output}/webgl-fallback.png`, fullPage: true });
   await fallback.close();
-  observations.push('Forced WebGL initialization failure shows readable recovery text and source links.');
 
-  const reverse = await context.newPage();
-  await reverse.goto('http://127.0.0.1:4174/?pose=reverse');
-  await reverse.waitForSelector('canvas[data-ready="true"]');
-  await reverse.emulateMedia({ reducedMotion: 'reduce' });
-  const reverseCanvas = reverse.locator('canvas');
-  await reverse.getByRole('radio', { name: 'Contraste UV', exact: true }).check();
-  await reverse.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-  const reverseUv = await reverseCanvas.screenshot();
-  await reverse.getByRole('radio', { name: 'Referencia humana', exact: true }).check();
-  await reverse.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-  assert(await pixelDifference(reverse, reverseUv, await reverseCanvas.screenshot()) < 0.02, 'Petal reverse is identical in both views');
-  assert.equal((await pixelStats(reverse, reverseUv)).violet, 0, 'Petal reverse contains no violet guide pixels');
-  await reverse.close();
-  assert.equal(transferred.length, 0, `External requests: ${transferred.join(', ')}`);
-
-  const touchContext = await browser.newContext({
-    viewport: { width: 390, height: 844 },
-    hasTouch: true,
-    isMobile: true,
-  });
+  const touchContext = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   try {
     const touchPage = await touchContext.newPage();
     await touchPage.goto('http://127.0.0.1:4174');
-    await touchPage.waitForSelector('canvas[data-ready="true"]');
+    await touchPage.waitForSelector('canvas[data-ready="true"]', { timeout: 60000 });
+    await touchPage.getByRole('button', { name: 'Abeja', exact: true }).tap();
+    await touchPage.waitForFunction(() => document.body.dataset.species === 'bee' && document.body.dataset.phase === 'explore');
+    await touchPage.getByRole('button', { name: 'Humano', exact: true }).tap();
+    await touchPage.waitForFunction(() => document.body.dataset.species === 'human' && document.body.dataset.phase === 'explore');
     const touchCanvas = touchPage.locator('canvas');
-    await touchPage.getByRole('button', { name: 'Acercarse a la flor', exact: true }).tap();
-    await touchPage.waitForFunction(() => document.body.dataset.camera === 'flower');
-    await touchPage.getByRole('button', { name: 'Volver al patio', exact: true }).tap();
-    await touchPage.waitForFunction(() => document.body.dataset.camera === 'patio');
-
-    await touchCanvas.scrollIntoViewIfNeeded();
     const touchBounds = await touchCanvas.boundingBox();
     assert(touchBounds, 'Touch canvas is visible');
     const beforeTouch = await touchCanvas.screenshot();
     const session = await touchContext.newCDPSession(touchPage);
-    const tx = touchBounds.x + touchBounds.width * 0.5;
-    const ty = touchBounds.y + touchBounds.height * 0.5;
-    await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: tx, y: ty, id: 1 }] });
-    await session.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: tx + 60, y: ty + 20, id: 1 }] });
+    const x = touchBounds.x + touchBounds.width * 0.5;
+    const y = touchBounds.y + touchBounds.height * 0.45;
+    await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y, id: 1 }] });
+    await session.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + 70, y: y + 16, id: 1 }] });
     await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-    assert(!beforeTouch.equals(await touchCanvas.screenshot()), 'Touch drag looks around the patio');
-    assert.equal(await touchPage.evaluate(() => document.body.dataset.camera), 'patio', 'Touch drag does not trigger approach');
-    await touchPage.reload();
-    await touchPage.waitForSelector('canvas[data-ready="true"]');
-    await verifyWebTouch(touchPage);
-    observations.push('Browser-emulated touch look, approach, and return pass; no physical mobile device tested.');
+    await touchPage.waitForTimeout(100);
+    assert(!beforeTouch.equals(await touchCanvas.screenshot()), 'Touch drag looks around');
+    observations.push('Touch species switch and look pass on an emulated phone. No physical device was tested.');
   } finally {
     await touchContext.close();
   }
 
+  assert.equal(transferred.length, 0, `External requests: ${transferred.join(', ')}`);
   assert.equal(errors.length, 0, `Application errors: ${errors.join('\n')}`);
   await writeFile(`${output}/verification.json`, JSON.stringify({
     browser: browser.version(),
@@ -306,9 +234,9 @@ try {
     observations,
     errors,
     firstScreen: { desktop: desktopFirstScreen, mobile: mobileFirstScreen },
-    renderStats: { patio: patioRenderStats, flower: flowerRenderStats },
-    web: webEvidence,
-    assetBytes: 0,
+    renderStats: { human: humanStats, bee: beeStats },
+    spider: { near: spiderEvidence.near },
+    post,
     lighting: 'afternoon',
   }, null, 2));
   console.log(observations.join('\n'));

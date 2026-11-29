@@ -1,5 +1,16 @@
 # Decisions
 
+## 2026-11-29: Build the embodied minute directly
+
+The visitor inhabits one metric afternoon minute as a human (1.65 m), a
+honeybee, and an orb-weaver, with rewind across bodies. Desktop gets the bloom,
+scale-aware depth of field, and spectral shader; touch and reduced motion stay
+functional and snap the body change. The garden stays procedural so the UV
+weights remain in the materials. Poetic choices (slower bee time, macro blur,
+garden layers, warm bloom) are allowed only if the Spanish drawer lists them
+apart from the cited evidence. The old patio quiz is replaced, not kept beside
+the new controls.
+
 ## 2026-11-28: Publish with GitHub Pages
 
 The app builds to static files and the source repository is already public.

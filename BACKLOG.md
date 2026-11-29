@@ -2,6 +2,12 @@
 
 ## Current priority
 
+- The embodied minute is in the app. Next, watch a first visitor use it, and
+  close the gap between the courtyard and
+  `docs/art-direction/jardin-de-la-tarde.png`.
+
+## Art follow-ups
+
 - Execute the [art-quality plan](docs/plans/20261117-garden-art-quality.md).
   Establish composition and hero-asset quality before more animation.
   Earlier garden passes are implementation history, not visual acceptance.

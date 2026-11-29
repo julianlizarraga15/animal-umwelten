@@ -1,0 +1,259 @@
+import {
+  ACESFilmicToneMapping,
+  DepthTexture,
+  LinearFilter,
+  LinearSRGBColorSpace,
+  Mesh,
+  NearestFilter,
+  NoToneMapping,
+  OrthographicCamera,
+  PlaneGeometry,
+  RGBAFormat,
+  SRGBColorSpace,
+  Scene,
+  ShaderMaterial,
+  UnsignedByteType,
+  UnsignedShortType,
+  Vector2,
+  WebGLRenderTarget,
+  type PerspectiveCamera,
+  type WebGLRenderer,
+} from 'three';
+
+export type PostMode = 'bloom-dof' | 'direct';
+
+export type Composer = {
+  mode: PostMode;
+  render(scene: Scene, camera: PerspectiveCamera, focus: number, dof: number, desaturate: number, beeTint?: number): void;
+  setSize(width: number, height: number): void;
+  rebuild(): void;
+  dispose(): void;
+};
+
+export function createComposer(renderer: WebGLRenderer): Composer {
+  const gl = renderer.getContext();
+  let width = Math.max(2, gl.drawingBufferWidth);
+  let height = Math.max(2, gl.drawingBufferHeight);
+  let mode: PostMode = 'direct';
+  let colorTarget = createColorTarget(width, height, true);
+  let blurA = createColorTarget(Math.ceil(width / 2), Math.ceil(height / 2), false);
+  let blurB = createColorTarget(Math.ceil(width / 2), Math.ceil(height / 2), false);
+  const texel = new Vector2(1 / width, 1 / height);
+
+  const blitUniforms = {
+    tColor: { value: colorTarget.texture },
+    tBlur: { value: blurB.texture },
+    tDepth: { value: colorTarget.depthTexture },
+    uNear: { value: 0.1 },
+    uFar: { value: 30 },
+    uFocus: { value: 3 },
+    uDof: { value: 0.2 },
+    uDesat: { value: 0 },
+    uBeeTint: { value: 0 },
+    uTexel: { value: texel },
+  };
+  const blit = new ShaderMaterial({
+    uniforms: blitUniforms,
+    depthTest: false,
+    depthWrite: false,
+    toneMapped: false,
+    vertexShader: CLIP_VERTEX,
+    fragmentShader: COMPOSITE_FRAGMENT,
+  });
+  const blurMaterial = new ShaderMaterial({
+    uniforms: {
+      tColor: { value: colorTarget.texture },
+      uDirection: { value: new Vector2(1, 0) },
+      uTexel: { value: texel },
+    },
+    depthTest: false,
+    depthWrite: false,
+    toneMapped: false,
+    vertexShader: CLIP_VERTEX,
+    fragmentShader: BLUR_FRAGMENT,
+  });
+  const quad = new Mesh(new PlaneGeometry(2, 2), blit);
+  quad.frustumCulled = false;
+  const blitScene = new Scene();
+  blitScene.add(quad);
+  const blitCamera = new OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  mode = framebufferReady(renderer, colorTarget) ? 'bloom-dof' : 'direct';
+
+  function applyOutputSpace(): void {
+    renderer.outputColorSpace = SRGBColorSpace;
+    if (mode === 'bloom-dof') {
+      renderer.toneMapping = NoToneMapping;
+      return;
+    }
+    renderer.toneMapping = ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.05;
+  }
+
+  applyOutputSpace();
+
+  const composer: Composer = {
+    get mode() {
+      return mode;
+    },
+    set mode(next: PostMode) {
+      mode = next;
+    },
+    render(scene, camera, focus, dof, desaturate, beeTint = 0): void {
+      renderer.info.reset();
+      if (mode === 'direct') {
+        renderer.setRenderTarget(null);
+        renderer.render(scene, camera);
+        return;
+      }
+      try {
+        renderer.setRenderTarget(colorTarget);
+        renderer.render(scene, camera);
+        blurMaterial.uniforms.tColor.value = colorTarget.texture;
+        blurMaterial.uniforms.uDirection.value.set(1, 0);
+        quad.material = blurMaterial;
+        renderer.setRenderTarget(blurA);
+        renderer.render(blitScene, blitCamera);
+        blurMaterial.uniforms.tColor.value = blurA.texture;
+        blurMaterial.uniforms.uDirection.value.set(0, 1);
+        renderer.setRenderTarget(blurB);
+        renderer.render(blitScene, blitCamera);
+        blitUniforms.tColor.value = colorTarget.texture;
+        blitUniforms.tBlur.value = blurB.texture;
+        blitUniforms.tDepth.value = colorTarget.depthTexture;
+        blitUniforms.uNear.value = camera.near;
+        blitUniforms.uFar.value = camera.far;
+        blitUniforms.uFocus.value = focus;
+        blitUniforms.uDof.value = dof;
+        blitUniforms.uDesat.value = desaturate;
+        blitUniforms.uBeeTint.value = beeTint;
+        quad.material = blit;
+        renderer.setRenderTarget(null);
+        renderer.render(blitScene, blitCamera);
+      } catch {
+        mode = 'direct';
+        applyOutputSpace();
+        renderer.setRenderTarget(null);
+        renderer.render(scene, camera);
+      }
+    },
+    setSize(nextWidth: number, nextHeight: number): void {
+      width = Math.max(2, nextWidth);
+      height = Math.max(2, nextHeight);
+      composer.rebuild();
+    },
+    rebuild(): void {
+      disposeTarget(colorTarget);
+      disposeTarget(blurA);
+      disposeTarget(blurB);
+      colorTarget = createColorTarget(width, height, true);
+      const halfW = Math.ceil(width / 2);
+      const halfH = Math.ceil(height / 2);
+      blurA = createColorTarget(halfW, halfH, false);
+      blurB = createColorTarget(halfW, halfH, false);
+      texel.set(1 / width, 1 / height);
+      mode = framebufferReady(renderer, colorTarget) ? 'bloom-dof' : 'direct';
+      applyOutputSpace();
+    },
+    dispose(): void {
+      disposeTarget(colorTarget);
+      disposeTarget(blurA);
+      disposeTarget(blurB);
+      blit.dispose();
+      blurMaterial.dispose();
+      quad.geometry.dispose();
+    },
+  };
+  return composer;
+}
+
+const CLIP_VERTEX = /* glsl */ `
+  varying vec2 vUv;
+  void main() {
+    vUv = uv;
+    gl_Position = vec4(position.xy, 0.0, 1.0);
+  }
+`;
+
+const BLUR_FRAGMENT = /* glsl */ `
+  varying vec2 vUv;
+  uniform sampler2D tColor;
+  uniform vec2 uDirection;
+  uniform vec2 uTexel;
+  void main() {
+    vec2 offset = uDirection * uTexel * 1.8;
+    vec3 color = texture2D(tColor, vUv).rgb * 0.227;
+    color += texture2D(tColor, vUv + offset).rgb * 0.194;
+    color += texture2D(tColor, vUv - offset).rgb * 0.194;
+    color += texture2D(tColor, vUv + offset * 2.0).rgb * 0.122;
+    color += texture2D(tColor, vUv - offset * 2.0).rgb * 0.122;
+    color += texture2D(tColor, vUv + offset * 3.0).rgb * 0.071;
+    color += texture2D(tColor, vUv - offset * 3.0).rgb * 0.071;
+    gl_FragColor = vec4(color, 1.0);
+  }
+`;
+
+const COMPOSITE_FRAGMENT = /* glsl */ `
+  varying vec2 vUv;
+  uniform sampler2D tColor;
+  uniform sampler2D tBlur;
+  uniform sampler2D tDepth;
+  uniform float uNear;
+  uniform float uFar;
+  uniform float uFocus;
+  uniform float uDof;
+  uniform float uDesat;
+  uniform float uBeeTint;
+  vec3 aces(vec3 x) {
+    return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
+  }
+  void main() {
+    vec3 sharp = texture2D(tColor, vUv).rgb;
+    vec3 soft = texture2D(tBlur, vUv).rgb;
+    float depth = texture2D(tDepth, vUv).r;
+    float ndc = depth * 2.0 - 1.0;
+    float viewZ = (2.0 * uNear * uFar) / (uFar + uNear - ndc * (uFar - uNear));
+    float dist = max(0.0, -viewZ);
+    float coc = clamp(abs(dist - uFocus) / max(uFocus, 0.02), 0.0, 1.0);
+    vec3 color = mix(sharp, soft, clamp(coc * uDof, 0.0, 0.86));
+    vec3 bloom = max(soft - vec3(0.56), vec3(0.0));
+    vec3 bloomTint = mix(vec3(0.36, 0.24, 0.12), vec3(0.18, 0.24, 0.34), uBeeTint);
+    color += bloom * bloomTint;
+    float luma = dot(color, vec3(0.2126, 0.7152, 0.0722));
+    color = mix(color, vec3(luma), clamp(uDesat, 0.0, 1.0));
+    vec3 grade = mix(vec3(1.06, 1.0, 0.92), vec3(0.92, 1.02, 1.15), uBeeTint);
+    color = aces(color * grade);
+    gl_FragColor = linearToOutputTexel(vec4(color, 1.0));
+  }
+`;
+
+function createColorTarget(width: number, height: number, depth: boolean): WebGLRenderTarget {
+  const target = new WebGLRenderTarget(width, height, {
+    type: UnsignedByteType,
+    format: RGBAFormat,
+    minFilter: LinearFilter,
+    magFilter: LinearFilter,
+    depthBuffer: true,
+    stencilBuffer: false,
+  });
+  target.texture.colorSpace = LinearSRGBColorSpace;
+  if (depth) {
+    const depthTexture = new DepthTexture(width, height, UnsignedShortType);
+    depthTexture.minFilter = NearestFilter;
+    depthTexture.magFilter = NearestFilter;
+    target.depthTexture = depthTexture;
+  }
+  return target;
+}
+
+function framebufferReady(renderer: WebGLRenderer, target: WebGLRenderTarget): boolean {
+  const gl = renderer.getContext();
+  renderer.setRenderTarget(target);
+  const status = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
+  renderer.setRenderTarget(null);
+  return status === gl.FRAMEBUFFER_COMPLETE;
+}
+
+function disposeTarget(target: WebGLRenderTarget): void {
+  target.depthTexture?.dispose();
+  target.dispose();
+}

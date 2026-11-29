@@ -34,9 +34,9 @@ export function readRenderStats(page) {
 export function measureFirstScreen(page) {
   return page.evaluate(() => {
     const viewport = document.querySelector('#viewport');
-    const selector = document.querySelector('.view-selector');
-    const sceneBar = document.querySelector('.viewport-footer');
-    const targets = [...document.querySelectorAll('.view-selector label, .camera-controls button, #web-controls button')]
+    const selector = document.querySelector('.species-switch');
+    const sceneBar = document.querySelector('.hud');
+    const targets = [...document.querySelectorAll('.hud button, .species-switch button, #science-toggle, .touch-controls button, #mute, #timeline')]
       .map((element) => element.getBoundingClientRect()).filter(rect => rect.width > 0 && rect.height > 0);
     const viewportRect = viewport?.getBoundingClientRect();
     const samples = [];
@@ -54,7 +54,7 @@ export function measureFirstScreen(page) {
       viewportBottom: viewportRect?.bottom ?? 0,
       selectorBottom: selector?.getBoundingClientRect().bottom ?? 0,
       sceneBarBottom: sceneBar?.getBoundingClientRect().bottom ?? 0,
-      smallestTarget: {
+      smallestTarget: targets.length === 0 ? { width: 0, height: 0 } : {
         width: Math.min(...targets.map((target) => target.width)),
         height: Math.min(...targets.map((target) => target.height)),
       },
