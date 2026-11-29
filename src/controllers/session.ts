@@ -11,9 +11,9 @@ import { sensoryUniforms } from '../umwelt/spectral';
 import { createComposer } from '../umwelt/post';
 import { createGardenAudio, type AudioFrame } from '../umwelt/audio';
 import { createGarden } from '../world/garden';
-import { BEE_TIME_SCALE, TRANSITION_SECONDS } from '../world/scale';
-import { createTimeline, flyPhase } from '../world/timeline';
-import { windStrength } from '../world/wind';
+import { TRANSITION_SECONDS } from '../world/scale';
+import { createTimeline, flyPhase, leafEnergy } from '../world/timeline';
+import { windAt, windStrength } from '../world/wind';
 import { createBee } from './bee';
 import { createHuman } from './human';
 import { ControlInput } from './input';
@@ -77,8 +77,14 @@ function mount(viewport: HTMLElement, errorMessage: HTMLElement): void {
   let layers = false;
   let lens = false;
   let echo: Echo = 'none';
-  let pluckStrength = 0;
-  let pluckAzimuth = 0;
+  let pluckAge = -1;
+  let pluckDelay = 0.08;
+  let pluckFrequency = 210;
+  let pluckSharpness = 3.4;
+  const pluckAt = new Vector3();
+  const heardFly = new Vector3();
+  const heardLeaf = new Vector3();
+  const gust = new Vector3();
   let contextAvailable = true;
   let clock = performance.now();
   let previous = clock;
@@ -222,7 +228,7 @@ function mount(viewport: HTMLElement, errorMessage: HTMLElement): void {
 
   function step(dt: number, reduced: boolean): void {
     const species = currentSpecies();
-    const rate = reduced ? 0 : species === 'bee' && phase.kind === 'explore' ? BEE_TIME_SCALE : 1;
+    const rate = reduced ? 0 : 1;
     if (timeline.advance(dt * rate)) garden.web.reset(timeline.time, flyPhase(timeline.time));
     const phaseName = flyPhase(timeline.time);
     if (phase.kind === 'transition') {
@@ -244,11 +250,14 @@ function mount(viewport: HTMLElement, errorMessage: HTMLElement): void {
           bee.update(dt, input, timeline.time, garden.flowers, garden.bounds, reduced);
           break;
         case 'spider': {
-          const plucked = spider.update(input, phaseName);
+          const plucked = spider.update(dt, input, phaseName, reduced);
           if (plucked) {
-            echo = plucked;
-            pluckStrength = plucked === 'strong' ? 1 : 0.55;
-            pluckAzimuth = spider.pose.yaw;
+            echo = plucked.echo;
+            pluckAge = 0;
+            pluckDelay = reduced ? 0.02 : plucked.delay;
+            pluckFrequency = plucked.frequency;
+            pluckSharpness = plucked.sharpness;
+            pluckAt.copy(spider.pose.position);
           }
           break;
         }
@@ -257,8 +266,12 @@ function mount(viewport: HTMLElement, errorMessage: HTMLElement): void {
       }
       copyPose(embodiedPose(), rendered);
     }
-    pluckStrength *= reduced ? 1 : 0.92;
-    applyCamera(camera, rendered);
+    if (pluckAge >= 0) {
+      pluckAge += dt;
+      if (pluckAge > pluckDelay + 1.5) pluckAge = -1;
+    }
+    const beeFeel = species === 'bee' && phase.kind === 'explore' && !reduced ? bee : null;
+    applyCamera(camera, rendered, beeFeel);
     garden.update(timeline.time, dt, reduced, species, spider.node(), layers && species === 'human', camera);
     const beeVision = visionAmount(phase, lens);
     sensoryUniforms.uBeeVision.value = beeVision;
@@ -266,16 +279,34 @@ function mount(viewport: HTMLElement, errorMessage: HTMLElement): void {
     sensoryUniforms.uLayers.value = layers && species === 'human' && !lens ? 1 : 0;
     const showSky = (beeVision > 0.05 || (layers && species === 'human')) && sensoryUniforms.uHumanLens.value < 0.5;
     garden.dome.setVisibility(showSky ? 1 : 0);
+    windAt(timeline.time, rendered.position, gust);
+    garden.actors.copyFly(heardFly);
+    garden.actors.copyLeaf(heardLeaf);
+    const cp = Math.cos(rendered.pitch);
     const audioFrame: AudioFrame = {
       species,
-      thrust: bee.thrust,
+      effort: bee.effort,
+      wingRate: bee.wingRate,
       landed: bee.landed,
       wind: windStrength(timeline.time),
-      yaw: rendered.yaw,
+      gust: { x: gust.x, y: gust.y, z: gust.z },
+      head: { x: camera.position.x, y: camera.position.y, z: camera.position.z },
+      forward: {
+        x: -Math.sin(rendered.yaw) * cp,
+        y: Math.sin(rendered.pitch),
+        z: -Math.cos(rendered.yaw) * cp,
+      },
+      time: timeline.time,
       flyPhase: phaseName,
-      flyAzimuth: garden.actors.flyAzimuth(rendered.position),
-      pluckAzimuth: pluckStrength > 0.05 ? pluckAzimuth : null,
-      pluckStrength,
+      fly: { x: heardFly.x, y: heardFly.y, z: heardFly.z },
+      leaf: { x: heardLeaf.x, y: heardLeaf.y, z: heardLeaf.z },
+      leafEnergy: reduced ? 0 : leafEnergy(timeline.time),
+      step: spider.step,
+      pluckAge,
+      pluckDelay,
+      pluckFrequency,
+      pluckSharpness,
+      pluckAt: { x: pluckAt.x, y: pluckAt.y, z: pluckAt.z },
     };
     audio.update(audioFrame);
   }
@@ -340,17 +371,29 @@ function visionAmount(phase: Phase, lens: boolean): number {
   return from + (to - from) * progress;
 }
 
-function applyCamera(camera: PerspectiveCamera, pose: Pose): void {
+function applyCamera(camera: PerspectiveCamera, pose: Pose, bee: { wingPhase: number; effort: number; lean: number; sway: number } | null): void {
   camera.position.copy(pose.position);
+  let pitch = pose.pitch;
+  if (bee) {
+    const tremor = Math.sin(bee.wingPhase) * 0.0034 * bee.effort;
+    const buzz = Math.sin(bee.wingPhase * 2) * 0.0012 * bee.effort;
+    const rightX = Math.cos(pose.yaw);
+    const rightZ = -Math.sin(pose.yaw);
+    const lean = Math.max(-1, Math.min(1, bee.lean));
+    camera.position.x += rightX * bee.sway * 0.016 + buzz;
+    camera.position.z += rightZ * bee.sway * 0.016;
+    camera.position.y += tremor;
+    pitch += lean * 0.14;
+  }
   camera.fov = pose.fov;
   camera.near = pose.near;
   camera.far = pose.far;
   camera.aspect = Math.max(0.2, camera.aspect);
   camera.updateProjectionMatrix();
   LOOK.set(
-    pose.position.x - Math.sin(pose.yaw) * Math.cos(pose.pitch),
-    pose.position.y + Math.sin(pose.pitch),
-    pose.position.z - Math.cos(pose.yaw) * Math.cos(pose.pitch),
+    camera.position.x - Math.sin(pose.yaw) * Math.cos(pitch),
+    camera.position.y + Math.sin(pitch),
+    camera.position.z - Math.cos(pose.yaw) * Math.cos(pitch),
   );
   camera.up.set(0, 1, 0);
   camera.lookAt(LOOK);

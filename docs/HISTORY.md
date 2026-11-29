@@ -1,5 +1,21 @@
 # History
 
+## 2026-11-29: The bee carries and the spider crawls
+
+Bee flight now accelerates, coasts, and yields to the wind. The wing tone and
+a few millimeters of camera tremor follow that effort, and both fall away on
+landing while a gust still shifts a braced body. The garden clock stays at
+full rate during flight. Sound sits at the head: the fly, the leaf, and a
+pluck have positions in the yard. The spider takes about a third of a second
+per span of silk. A pluck is a tap, then a later answer whose pitch depends
+on an empty line, the leaf, or the fly. The drawer no longer says the minute
+slows down in flight. Typecheck, the production build, and `npm run
+check:browser` passed on Windows with SwiftShader. A local probe measured
+about 12 cm of travel in the 350 ms after the bee releases thrust, and the
+spider's node changed only after the span was underway. The three sentences
+in `docs/plans/20261129-astonish.md` are not yet said by a person. Not
+committed or deployed.
+
 ## 2026-11-29: One minute, three bodies
 
 Replaced the patio quiz with a metric courtyard and three embodied controllers:

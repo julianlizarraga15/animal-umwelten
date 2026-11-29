@@ -1,5 +1,12 @@
 import { Vector3 } from 'three';
 import type { Echo, FlyPhase } from '../shared';
+
+export type PluckVoice = {
+  echo: Echo;
+  delay: number;
+  frequency: number;
+  sharpness: number;
+};
 import { LEAF_IMPACT } from './timeline';
 import { windAt } from './wind';
 
@@ -15,13 +22,14 @@ export type WebGraph = {
   readonly rings: number;
   readonly flyRadial: number;
   readonly flyRing: number;
+  readonly leafRadial: number;
   nodeAt(radial: number, ring: number): number;
   neighbors(node: number): readonly number[];
   radialOf(node: number): number;
   copyPosition(node: number, out: Vector3): Vector3;
   step(dt: number, time: number, spiderNode: number, phase: FlyPhase, reduced: boolean): void;
   reset(time: number, phase: FlyPhase): void;
-  pluck(node: number, phase: FlyPhase): Echo;
+  pluck(node: number, phase: FlyPhase): PluckVoice;
   echo(): Echo;
   displacement(node: number): number;
   forEachEdge(visit: (a: number, b: number, index: number) => void): void;
@@ -43,6 +51,7 @@ export function createWeb(center: Vector3): WebGraph {
   const leafRing = 10;
   let echo: Echo = 'none';
   let flyPhase: FlyPhase = 'waiting';
+  let leafDown = false;
 
   const nodeAt = (radial: number, ring: number): number => {
     if (ring <= 0) return HUB;
@@ -185,6 +194,7 @@ export function createWeb(center: Vector3): WebGraph {
     rings,
     flyRadial,
     flyRing,
+    leafRadial,
     nodeAt,
     neighbors(node: number): readonly number[] {
       return neighbors[node] ?? [];
@@ -199,6 +209,7 @@ export function createWeb(center: Vector3): WebGraph {
     },
     step(dt: number, time: number, spiderNode: number, phase: FlyPhase, reduced: boolean): void {
       flyPhase = phase;
+      leafDown = time >= LEAF_IMPACT;
       assignMass(phase);
       if (reduced) return;
       const substeps = 2;
@@ -206,6 +217,7 @@ export function createWeb(center: Vector3): WebGraph {
     },
     reset(time: number, phase: FlyPhase): void {
       flyPhase = phase;
+      leafDown = time >= LEAF_IMPACT;
       copyRest();
       assignMass(phase);
       if (time >= LEAF_IMPACT) position[leafNode * 3 + 1] -= 0.01;
@@ -215,18 +227,19 @@ export function createWeb(center: Vector3): WebGraph {
       }
       previous.set(position);
     },
-    pluck(node: number, phase: FlyPhase): Echo {
+    pluck(node: number, phase: FlyPhase): PluckVoice {
       const radial = node <= HUB ? -1 : Math.floor((node - 1) / rings);
       const loaded = phase === 'caught' || phase === 'still';
-      echo = loaded && (radial === -1 || radial === flyRadial) ? 'strong' : 'weak';
-      const kick = echo === 'strong' ? 0.006 : 0.0035;
+      const voice = voiceFor(radial, loaded, leafDown, flyRadial, leafRadial);
+      echo = voice.echo;
+      const kick = voice.echo === 'strong' ? 0.006 : voice.frequency < 160 ? 0.0045 : 0.0035;
       const offset = node * 3;
       position[offset + 1] += kick;
       for (const neighbor of neighbors[node] ?? []) {
         position[neighbor * 3 + 1] += kick * 0.45;
       }
       previous.set(position);
-      return echo;
+      return voice;
     },
     echo(): Echo {
       return echo;
@@ -243,6 +256,16 @@ export function createWeb(center: Vector3): WebGraph {
       for (let index = 0; index < restLength.length; index += 1) visit(edges[index * 2], edges[index * 2 + 1], index);
     },
   };
+}
+
+function voiceFor(radial: number, loaded: boolean, leafDown: boolean, flyRadial: number, leafRadial: number): PluckVoice {
+  if (loaded && (radial === -1 || radial === flyRadial)) {
+    return { echo: 'strong', delay: radial === -1 ? 0.24 : 0.14, frequency: 640, sharpness: 16 };
+  }
+  if (leafDown && radial === leafRadial) {
+    return { echo: 'weak', delay: 0.2, frequency: 120, sharpness: 1.7 };
+  }
+  return { echo: 'weak', delay: 0.08, frequency: 210, sharpness: 3.4 };
 }
 
 function distance(buffer: Float32Array, a: number, b: number): number {

@@ -34,6 +34,15 @@ export function createTimeline(): Timeline {
   };
 }
 
+export function leafEnergy(time: number): number {
+  const t = time % MINUTE_SECONDS;
+  if (t < LEAF_FALL_START) return 0;
+  if (t < LEAF_IMPACT) return 0.35 + 0.65 * ((t - LEAF_FALL_START) / (LEAF_IMPACT - LEAF_FALL_START));
+  const settle = t - LEAF_IMPACT;
+  if (settle < 1.4) return 1 - settle / 1.4;
+  return 0;
+}
+
 export function flyPhase(time: number): FlyPhase {
   const t = time % MINUTE_SECONDS;
   if (t < FLY_LAUNCH) return 'waiting';

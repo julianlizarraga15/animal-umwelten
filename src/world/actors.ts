@@ -17,6 +17,8 @@ export type Actors = {
   readonly leaf: Group;
   update(time: number, species: Species, flower: Vector3, windowPoint: Vector3, flyPoint: Vector3, reduced: boolean): void;
   flyAzimuth(origin: Vector3): number;
+  copyFly(out: Vector3): Vector3;
+  copyLeaf(out: Vector3): Vector3;
 };
 
 const FLY_POINT = new Vector3();
@@ -59,6 +61,12 @@ export function createActors(): Actors {
     },
     flyAzimuth(origin: Vector3): number {
       return Math.atan2(FLY_POINT.x - origin.x, -(FLY_POINT.z - origin.z));
+    },
+    copyFly(out: Vector3): Vector3 {
+      return out.copy(fly.position);
+    },
+    copyLeaf(out: Vector3): Vector3 {
+      return out.copy(leaf.position);
     },
   };
 }

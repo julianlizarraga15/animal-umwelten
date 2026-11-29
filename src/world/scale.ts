@@ -18,5 +18,4 @@ export const BODY_SCALE = {
 
 export const HUMAN_EYE = 1.65;
 export const HUMAN_CROUCH = 0.9;
-export const BEE_TIME_SCALE = 0.6;
 export const TRANSITION_SECONDS = 1.35;

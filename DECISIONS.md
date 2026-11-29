@@ -1,5 +1,28 @@
 # Decisions
 
+## 2026-11-29: Hold the feel pass to three sentences
+
+The pass that inhabits the existing bee and spider is ambitious in the body
+and narrow in scope. It is done when someone with headphones can say they
+fought the air and the flower got huge, that they found the fly with their
+eyes closed, and that they rewound to catch the same event in the other body.
+Tuning stays inside mass, wind, buzz, travel along silk, shake, and loudness.
+New senses and new controls stay out. The plan is
+`docs/plans/20261129-astonish.md`.
+
+## 2026-11-29: Inhabit the bodies that already exist
+
+The next work does not add a sense, a task, or a control. The bee and the
+spider already fly, land, walk the graph, pluck, and share a minute with wind,
+a leaf, and a fly. Those pieces do not yet close on the body: bee motion has
+no mass, wind barely displaces it, the garden clock slows during flight, and
+sounds sit on a unit circle. The spider snaps between nodes while the
+mass-spring moves underneath. The pass is inertia, travel along silk, and
+sound and camera that answer from the place of the event. The evidence drawer
+stays. Bee slow-motion leaves the clock because it empties the minute; any
+replacement encoding waits on a research note. See
+`docs/plans/20261129-astonish.md`.
+
 ## 2026-11-29: Build the embodied minute directly
 
 The visitor inhabits one metric afternoon minute as a human (1.65 m), a

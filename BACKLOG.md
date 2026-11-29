@@ -2,9 +2,10 @@
 
 ## Current priority
 
-- The embodied minute is in the app. Next, watch a first visitor use it, and
-  close the gap between the courtyard and
-  `docs/art-direction/jardin-de-la-tarde.png`.
+- Hold the existing bee and spider to the three sentences in
+  [the air and the silk](docs/plans/20261129-astonish.md): fight the air until
+  the flower fills the view, find the fly with eyes closed, rewind for the
+  same event in the other body.
 
 ## Art follow-ups
 
