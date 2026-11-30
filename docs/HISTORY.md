@@ -1,5 +1,13 @@
 # History
 
+## 2026-11-30: Posarse works after the wind moves you
+
+The first perch gate only accepted a head already inside 0.45 m. Hovering
+carried the bee out of that bubble, and a press while the body was changing
+was dropped, so the button did nothing. **Posarse** now settles on the
+rudbeckia in front of the gaze. A route that would cross the disk goes around
+it and still ends on the same 77 mm eye.
+
 ## 2026-11-30: The bee perches on the disk
 
 **Posarse** settles onto a viewpoint stored with each rudbeckia head: 77 mm

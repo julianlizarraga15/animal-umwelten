@@ -13,16 +13,18 @@ const PREVIOUS = new Vector3();
 const ANCHOR = new Vector3();
 const BRACE = new Vector3();
 const PERCH_UP = new Vector3(0, 1, 0);
-const SETTLE_FROM = new Vector3();
+const SETTLE_POINTS = [new Vector3(), new Vector3(), new Vector3(), new Vector3()];
+let settleStops = 2;
 
 const BURST_SPEED = 2.45;
 const BURST_RESPONSE = 6.2;
 const HOVER_RESPONSE = 1.15;
 const WIND_DRIFT = 0.92;
 const WIND_WHILE_BURSTING = 0.34;
-const GATE_DISTANCE = 0.45;
-const GATE_ANGLE = (35 * Math.PI) / 180;
-const SETTLE_SECONDS = 0.5;
+const GATE_ANGLE = (55 * Math.PI) / 180;
+const HEAD_AXIAL = 0.045;
+const HEAD_RADIAL = 0.09;
+const APPROACH_AXIAL = 0.2;
 const DEPART_THRESHOLD = 0.2;
 const LAUNCH_SPEED = 0.55;
 const REDUCED_HOP = 0.12;
@@ -47,6 +49,7 @@ export function createBee(perches: readonly FlowerPerch[]): BeeBody {
   let landed = false;
   let settling = false;
   let settleTime = 0;
+  let settleDuration = 0.5;
   let settleYaw = 0;
   let settlePitch = 0;
   let effort = 0.62;
@@ -150,8 +153,8 @@ export function createBee(perches: readonly FlowerPerch[]): BeeBody {
       }
       if (settling && active) {
         settleTime += dt;
-        const progress = smoothstep(Math.min(1, settleTime / SETTLE_SECONDS));
-        pose.position.lerpVectors(SETTLE_FROM, active.eye, progress);
+        const progress = smoothstep(Math.min(1, settleTime / settleDuration));
+        placeOnRoute(progress, pose.position);
         pose.yaw = lerpAngle(settleYaw, yawToward(active.eye, active.look), progress);
         pose.pitch = clamp(settlePitch + (pitchToward(active.eye, active.look) - settlePitch) * progress, -PITCH_LIMIT, PITCH_LIMIT);
         velocity.set(0, 0, 0);
@@ -166,9 +169,10 @@ export function createBee(perches: readonly FlowerPerch[]): BeeBody {
           active = perch;
           settling = true;
           settleTime = 0;
-          SETTLE_FROM.copy(pose.position);
+          settleDuration = clamp(0.5 + pose.position.distanceTo(perch.eye) * 0.22, 0.5, 1.2);
           settleYaw = pose.yaw;
           settlePitch = pose.pitch;
+          writeRoute(pose.position, perch);
         }
       }
       if (settling) {
@@ -218,15 +222,82 @@ function choosePerch(pose: Pose, perches: readonly FlowerPerch[]): FlowerPerch |
   let best: FlowerPerch | null = null;
   let bestAngle = GATE_ANGLE;
   for (const perch of perches) {
-    WISH.copy(perch.eye).sub(pose.position);
+    WISH.copy(perch.look).sub(pose.position);
     const distance = WISH.length();
-    if (distance > GATE_DISTANCE) continue;
     const angle = distance <= 1e-5 ? 0 : Math.acos(clamp(FORWARD.dot(WISH.multiplyScalar(1 / distance)), -1, 1));
-    if (angle > GATE_ANGLE || angle > bestAngle) continue;
+    if (angle > bestAngle) continue;
     best = perch;
     bestAngle = angle;
   }
   return best;
+}
+
+function writeRoute(from: Vector3, perch: FlowerPerch): void {
+  SETTLE_POINTS[0].copy(from);
+  if (!segmentHits(from, perch.eye, perch)) {
+    SETTLE_POINTS[1].copy(perch.eye);
+    settleStops = 2;
+    return;
+  }
+  const above = SETTLE_POINTS[2];
+  above.copy(perch.look).addScaledVector(perch.up, APPROACH_AXIAL);
+  if (!segmentHits(from, above, perch) && !segmentHits(above, perch.eye, perch)) {
+    SETTLE_POINTS[1].copy(above);
+    SETTLE_POINTS[2].copy(perch.eye);
+    settleStops = 3;
+    return;
+  }
+  WISH.copy(from).sub(perch.look);
+  const radial = TARGET.copy(WISH).addScaledVector(perch.up, -WISH.dot(perch.up));
+  if (radial.lengthSq() < 1e-8) {
+    radial.set(-perch.up.z, 0, perch.up.x);
+    if (radial.lengthSq() < 1e-8) radial.set(1, 0, 0);
+  }
+  radial.normalize();
+  const aside = SETTLE_POINTS[1];
+  for (const radius of [0.18, 0.32, 0.5]) {
+    aside.copy(above).addScaledVector(radial, radius);
+    if (!segmentHits(from, aside, perch)) {
+      SETTLE_POINTS[2].copy(above);
+      SETTLE_POINTS[3].copy(perch.eye);
+      settleStops = 4;
+      return;
+    }
+  }
+  SETTLE_POINTS[1].copy(above);
+  SETTLE_POINTS[2].copy(perch.eye);
+  settleStops = 3;
+}
+
+function placeOnRoute(progress: number, out: Vector3): void {
+  const last = SETTLE_POINTS[settleStops - 1];
+  if (!last || progress >= 1) {
+    if (last) out.copy(last);
+    return;
+  }
+  const segments = settleStops - 1;
+  const scaled = progress * segments;
+  const index = Math.min(segments - 1, Math.floor(scaled));
+  const next = SETTLE_POINTS[index + 1];
+  const current = SETTLE_POINTS[index];
+  if (!current || !next) return;
+  out.lerpVectors(current, next, scaled - index);
+}
+
+function segmentHits(from: Vector3, to: Vector3, perch: FlowerPerch): boolean {
+  const steps = Math.max(2, Math.ceil(from.distanceTo(to) / 0.02));
+  for (let step = 0; step <= steps; step += 1) {
+    BRACE.copy(from).lerp(to, step / steps);
+    if (insideHead(BRACE, perch)) return true;
+  }
+  return false;
+}
+
+function insideHead(point: Vector3, perch: FlowerPerch): boolean {
+  PREVIOUS.copy(point).sub(perch.look);
+  const axial = PREVIOUS.dot(perch.up);
+  const radialSq = PREVIOUS.lengthSq() - axial * axial;
+  return Math.abs(axial) < HEAD_AXIAL && radialSq < HEAD_RADIAL * HEAD_RADIAL;
 }
 
 function departing(input: ControlInput): boolean {

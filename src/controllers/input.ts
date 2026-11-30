@@ -89,7 +89,6 @@ export class ControlInput {
   drainEdges(): void {
     this.consumeLook();
     this.consumePluck();
-    this.consumeLand();
     this.consumeCrouchToggle();
     this.consumeOutPulses();
     this.consumeRadialPulses();

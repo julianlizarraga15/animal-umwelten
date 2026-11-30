@@ -1,14 +1,24 @@
 # Decisions
 
+## 2026-11-30: Posarse follows the head in front
+
+The 0.45 m gate made **Posarse** fail in the garden. Wind carries the opening
+body out of that bubble in about a second and a half, and a press during the
+body change was discarded before the bee could use it. The press now settles
+on the primary head whose disk is within about 55° of the gaze, from anywhere
+in the court. If the straight line would cross the disk, the route goes out
+to the side and then in along the head's up axis, and still ends on the 77 mm
+eye. A press with no head in front does nothing. Thrust still leaves along
+that axis. The plan is `docs/plans/20261130-bee-perch.md`.
+
 ## 2026-11-30: Posarse is a viewpoint
 
 Landing seeks no longer fly the camera into the tilted rudbeckia. Each primary
 head exports an eye 77 mm out on its own up axis and a look point at the disk
-center. **Posarse** eases there only when that eye is within 0.45 m and about
-35° of the gaze. Otherwise the press does nothing. Thrust leaves along the
-head's up axis, because the settled heading looks down into the florets.
-Reduced motion snaps both the arrival and that departure. The window stays
-outside the landed frame. The plan is `docs/plans/20261130-bee-perch.md`.
+center. The settled heading looks down into the florets, so thrust leaves
+along the head's up axis. Reduced motion snaps both the arrival and that
+departure. The window stays outside the landed frame. The distance gate in
+the first version of this decision is replaced by the one above.
 
 ## 2026-11-29: Bee vision resolves a guide, then a compass
 

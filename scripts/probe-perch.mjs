@@ -57,15 +57,44 @@ try {
   assert(arrived.distanceTo(hero.eye) < 1e-3, 'The settle ends on the hero eye');
 
   const far = createBee(perches);
-  const farFrom = far.pose.position.clone();
   far.pose.position.set(2.1, 1.2, 2.4);
-  farFrom.copy(far.pose.position);
   const farInput = new ControlInput();
   farInput.requestLand();
   far.update(1 / 60, farInput, 0, perches, bounds, true);
-  console.log(`far-landed=${far.landed} moved=${far.pose.position.distanceTo(farFrom).toFixed(6)}`);
-  assert.equal(far.landed, false, 'A press from across the court does not land');
-  assert(far.pose.position.distanceTo(farFrom) < 1e-6, 'A refused press does not move the bee');
+  console.log(`far-landed=${far.landed} at=${fmt(far.pose.position)}`);
+  assert.equal(far.landed, true, 'A press from across the court lands when a head is in front');
+  assert(onSomeEye(far.pose.position, perches), 'The far press snaps onto a perch eye');
+
+  const drifted = createBee(perches);
+  const driftInput = new ControlInput();
+  for (let step = 1; step <= 180; step += 1) drifted.update(1 / 60, driftInput, step / 60, perches, bounds, false);
+  const driftedFrom = drifted.pose.position.clone();
+  console.log(`drifted-from=${fmt(driftedFrom)}`);
+  const driftClear = flyClear(drifted, driftInput, perches, bounds, scene, Raycaster, Vector3);
+  console.log(`drifted-landed=${drifted.landed} hits=${driftClear.hits} at=${fmt(drifted.pose.position)}`);
+  assert.equal(drifted.landed, true, 'Posarse still lands after three seconds of wind drift');
+  assert(onSomeEye(drifted.pose.position, perches), 'The drifted press ends on a perch eye');
+  assert.equal(driftClear.hits, 0, 'The drifted approach stays off the flower head');
+
+  const across = createBee(perches);
+  across.pose.position.set(2.3, 1.08, 0.22);
+  aimAt(across.pose, hero.look);
+  const acrossInput = new ControlInput();
+  const acrossClear = flyClear(across, acrossInput, perches, bounds, scene, Raycaster, Vector3);
+  console.log(`across-landed=${across.landed} hits=${acrossClear.hits} at=${fmt(across.pose.position)}`);
+  assert.equal(across.landed, true, 'Looking at the hero from the far wall lands');
+  assert(across.pose.position.distanceTo(hero.eye) < 1e-3, 'The aimed far press uses the hero eye');
+  assert.equal(acrossClear.hits, 0, 'The far-wall approach stays off the flower head');
+
+  const behind = createBee(perches);
+  behind.pose.position.copy(hero.look).addScaledVector(hero.up, -0.35);
+  aimAt(behind.pose, hero.look);
+  const behindInput = new ControlInput();
+  const behindClear = flyClear(behind, behindInput, perches, bounds, scene, Raycaster, Vector3);
+  console.log(`behind-landed=${behind.landed} hits=${behindClear.hits} at=${fmt(behind.pose.position)}`);
+  assert.equal(behind.landed, true, 'A press from behind the disk still lands');
+  assert(behind.pose.position.distanceTo(hero.eye) < 1e-3, 'The rear press ends on the hero eye');
+  assert.equal(behindClear.hits, 0, 'The rear approach does not fly through the head');
 
   const away = createBee(perches);
   away.pose.yaw += Math.PI;
@@ -107,6 +136,42 @@ try {
   assert(endAxial > 0.077, `Thrust increases distance along the head axis (${endAxial})`);
 } finally {
   await server.close();
+}
+
+function onSomeEye(position, perches) {
+  return perches.some((perch) => position.distanceTo(perch.eye) < 1e-3);
+}
+
+function aimAt(pose, look) {
+  const direction = look.clone().sub(pose.position);
+  pose.yaw = Math.atan2(-direction.x, -direction.z);
+  const length = direction.length();
+  pose.pitch = Math.asin(Math.max(-1, Math.min(1, direction.y / length)));
+}
+
+function flyClear(bee, input, perches, bounds, scene, Raycaster, Vector3) {
+  input.requestLand();
+  let hits = 0;
+  let previous = bee.pose.position.clone();
+  for (let step = 0; step < 100 && !bee.landed; step += 1) {
+    bee.update(1 / 60, input, step / 60, perches, bounds, false);
+    if (headHit(scene, previous, bee.pose.position, perches, Raycaster, Vector3)) hits += 1;
+    previous = bee.pose.position.clone();
+  }
+  return { hits };
+}
+
+function headHit(scene, from, to, perches, Raycaster, Vector3) {
+  const direction = new Vector3().copy(to).sub(from);
+  const length = direction.length();
+  if (length <= 1e-4) return false;
+  const raycaster = new Raycaster();
+  raycaster.set(from, direction.normalize());
+  raycaster.far = Math.max(0, length - 0.004);
+  return raycaster.intersectObject(scene, true).some((item) => {
+    if (item.object.userData.hair === true) return false;
+    return perches.some((perch) => item.point.distanceTo(perch.look) < 0.11);
+  });
 }
 
 function firstHit(scene, eye, look, Raycaster, Vector3) {

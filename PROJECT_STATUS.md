@@ -42,13 +42,16 @@ yarrow, climbing wall vines, a sharp violet/yellow UV bullseye in linear space,
 and finer luminous silk threads with clear turquoise/amber signal coloring in
 both spider view and "Capas del jardín".
 
-The bee wing tone is quieter and fades out on landing. **Posarse** no longer
-seeks the head pivot. It settles onto an eye 77 mm out along the head's own
-up axis, looking at the disk, and only when that head is already near and in
-front. A press from too far away, or while facing away, does nothing. Takeoff
-thrust leaves along that axis, including while reduced motion is on. The
-science drawer explains the distance-dependent UV guide, the assigned salvia
-and yarrow patterns, the optic-flow streak, and the sky compass. The pass is
+The bee wing tone is quieter and fades out on landing. **Posarse** settles
+onto an eye 77 mm out along the head's own up axis, looking at the disk.
+The head is the primary rudbeckia within about 55° of the gaze, including
+after the wind has carried the opening body away. If the straight line would
+cross the disk, the route steps outside it and comes in along that up axis.
+A press with no head in front does nothing. A press during the body change
+is kept until the bee can use it. Takeoff thrust leaves along that axis,
+including while reduced motion is on. The science drawer explains the
+distance-dependent UV guide, the assigned salvia and yarrow patterns, the
+optic-flow streak, and the sky compass. The pass is
 `docs/plans/20261129-bee-signals.md`. The perch is
 `docs/plans/20261130-bee-perch.md`.
 
@@ -64,18 +67,25 @@ unverified.
 
 On 2026-11-30, after the perch change, `npm run typecheck`, `npm run check:perch`,
 `npm run build`, and `npm run check:browser` passed on Windows. The perch probe
-checked both heads, the opening landing, the half-second settle, a refused far
-press, a refused press while facing away, reduced-motion departure, and thrust
-staying outside the florets. The browser suite still lands from the opening
-pose with reduced motion on. The landed frame is `test-results/patio/bee-perch-desktop.png`:
-the disk fills the view and the court is visible past the rays. Headphone
+checked both heads, the opening landing, the half-second settle, a refused
+press while facing away, reduced-motion departure, and thrust staying outside
+the florets. The browser suite still lands from the opening pose with reduced
+motion on. The landed frame is `test-results/patio/bee-perch-desktop.png`:
+the disk fills the view and the court is visible past the rays.
+
+Later the same day the 0.45 m gate was removed. `npm run typecheck`,
+`npm run check:perch`, `npm run build`, and `npm run check:browser` passed.
+The probe now lands from across the court, after three seconds of drift, and
+from behind the disk, and the sampled routes do not hit the head. In the
+running garden a press during the body change landed on the hero eye, and a
+press after three seconds of wind landed on the head in front. Headphone
 comfort remains unverified. Nobody has yet said the three sentences in the
 horizon.
 
 ## Next actions
 
-1. Watch one unreduced landing in the running garden and judge the 77 mm
-   clearance and the half-second settle. The browser capture is the reduced-motion snap.
+1. Watch one unreduced landing from across the court and judge the detour
+   and the 77 mm eye. The perch probe checks that the route misses the head.
 2. Listen to flight, coasting, and landing with headphones to judge the
    revised wing tone in the garden mix. Continue the embodied-minute
    listening pass in `docs/plans/20261129-astonish.md`.
