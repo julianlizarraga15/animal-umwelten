@@ -74,6 +74,7 @@ function mount(viewport: HTMLElement, errorMessage: HTMLElement): void {
   const rendered = createPose('human', human.pose.position, human.pose.yaw, human.pose.pitch);
   const transitionFrom = createPose('human', human.pose.position, human.pose.yaw, human.pose.pitch);
   let phase: Phase = { kind: 'explore', species: 'human' };
+  let flowerFocus = 0.2;
   let layers = false;
   let lens = false;
   let echo: Echo = 'none';
@@ -277,8 +278,16 @@ function mount(viewport: HTMLElement, errorMessage: HTMLElement): void {
     sensoryUniforms.uBeeVision.value = beeVision;
     sensoryUniforms.uHumanLens.value = lens && species === 'bee' ? 1 : 0;
     sensoryUniforms.uLayers.value = layers && species === 'human' && !lens ? 1 : 0;
+    const embodiedBee = beeVision * (1 - sensoryUniforms.uHumanLens.value);
+    sensoryUniforms.uAirspeed.value = embodiedBee > 0.05 && !reduced ? Math.min(1, bee.airspeed / 2.2) * embodiedBee : 0;
+    if (species === 'bee') {
+      const goal = flowerPlane(rendered.position, rendered.yaw, rendered.pitch, garden.flowers);
+      const follow = reduced ? 18 : 3.2;
+      flowerFocus += (goal - flowerFocus) * (1 - Math.exp(-dt * follow));
+    }
     const showSky = (beeVision > 0.05 || (layers && species === 'human')) && sensoryUniforms.uHumanLens.value < 0.5;
-    garden.dome.setVisibility(showSky ? 1 : 0);
+    const lookUp = Math.min(1, Math.max(0, (rendered.pitch - 0.04) / 0.95));
+    garden.dome.setVisibility(showSky ? 0.12 + lookUp * 0.72 : 0);
     windAt(timeline.time, rendered.position, gust);
     garden.actors.copyFly(heardFly);
     garden.actors.copyLeaf(heardLeaf);
@@ -315,7 +324,10 @@ function mount(viewport: HTMLElement, errorMessage: HTMLElement): void {
     const width = window.innerWidth;
     const dofScale = width < 800 ? 0.35 : 1;
     const beeTint = sensoryUniforms.uBeeVision.value * (1 - sensoryUniforms.uHumanLens.value);
-    composer.render(garden.scene, camera, rendered.focus, rendered.dof * dofScale, rendered.desaturate, beeTint);
+    const viewing = currentSpecies();
+    const focus = viewing === 'bee' ? flowerFocus : rendered.focus;
+    const dof = viewing === 'bee' ? rendered.dof * (0.82 + sensoryUniforms.uAirspeed.value * 0.45) : rendered.dof;
+    composer.render(garden.scene, camera, focus, dof * dofScale, rendered.desaturate, beeTint, sensoryUniforms.uAirspeed.value);
   }
 
   function publish(reduced: boolean): void {
@@ -362,6 +374,29 @@ function mount(viewport: HTMLElement, errorMessage: HTMLElement): void {
   requestAnimationFrame(frame);
 }
 
+const FLOWER_AHEAD = 0.2;
+const FLOWER_MID_PLANE = 0.45;
+
+function flowerPlane(position: Vector3, yaw: number, pitch: number, flowers: readonly Vector3[]): number {
+  const cp = Math.cos(pitch);
+  const forwardX = -Math.sin(yaw) * cp;
+  const forwardY = Math.sin(pitch);
+  const forwardZ = -Math.cos(yaw) * cp;
+  let best = Number.POSITIVE_INFINITY;
+  for (const flower of flowers) {
+    const dx = flower.x - position.x;
+    const dy = flower.y - position.y;
+    const dz = flower.z - position.z;
+    const distance = Math.hypot(dx, dy, dz);
+    if (distance < 1e-4) continue;
+    const ahead = (dx * forwardX + dy * forwardY + dz * forwardZ) / distance;
+    if (ahead < FLOWER_AHEAD) continue;
+    if (distance < best) best = distance;
+  }
+  if (!Number.isFinite(best)) return FLOWER_MID_PLANE;
+  return Math.min(0.58, Math.max(0.045, best));
+}
+
 function visionAmount(phase: Phase, lens: boolean): number {
   if (lens) return 0;
   if (phase.kind === 'explore') return phase.species === 'bee' ? 1 : 0;
@@ -405,7 +440,7 @@ function ariaLabel(species: Species): string {
     case 'human':
       return 'Jardín de tarde a escala humana. Camina y, si quieres, muestra las capas de señales.';
     case 'bee':
-      return 'Vuelo de abeja con contraste ultravioleta traducido a color. Mantén Tab para la lente humana.';
+      return 'Vuelo de abeja. Lejos, contraste y flujo; cerca, la guía ultravioleta. Mantén Tab para la lente humana.';
     case 'spider':
       return 'Araña sobre su red horizontal. Pulsa un hilo para sentir el eco de la presa.';
     default:

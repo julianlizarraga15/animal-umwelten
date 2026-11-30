@@ -308,24 +308,19 @@ function createDisk(random: Random): Group {
     profile.push(new Vector2(radius, domeHeight(radius) - 0.0008));
   }
   profile.push(new Vector2(DISK_RADIUS * 0.8, -0.003));
-  const dome = new Mesh(
-    new LatheGeometry(profile, 48),
-    new MeshStandardMaterial({ color: 0x24120b, roughness: 0.9 }),
-  );
+  const domeMaterial = new MeshStandardMaterial({ color: 0x24120b, roughness: 0.9 });
+  domeMaterial.userData.reflectance = [0.03, 0.04, 0.05];
+  const dome = new Mesh(new LatheGeometry(profile, 48), domeMaterial);
   dome.castShadow = true;
   disk.add(dome);
 
   const florets = 300;
-  const floretMesh = new InstancedMesh(
-    new SphereGeometry(1, 8, 6),
-    new MeshPhysicalMaterial({ roughness: 0.62, sheen: 0.5, sheenColor: new Color("#7a3d22") }),
-    florets,
-  );
-  const pollen = new InstancedMesh(
-    new SphereGeometry(1, 6, 4),
-    new MeshStandardMaterial({ roughness: 0.75 }),
-    florets,
-  );
+  const floretMaterial = new MeshPhysicalMaterial({ roughness: 0.62, sheen: 0.5, sheenColor: new Color("#7a3d22") });
+  floretMaterial.userData.reflectance = [0.03, 0.05, 0.06];
+  const floretMesh = new InstancedMesh(new SphereGeometry(1, 8, 6), floretMaterial, florets);
+  const pollenMaterial = new MeshStandardMaterial({ roughness: 0.75 });
+  pollenMaterial.userData.reflectance = [0.08, 0.16, 0.68];
+  const pollen = new InstancedMesh(new SphereGeometry(1, 6, 4), pollenMaterial, florets);
   const up = new Vector3(0, 1, 0);
   const normal = new Vector3();
   const quaternion = new Quaternion();

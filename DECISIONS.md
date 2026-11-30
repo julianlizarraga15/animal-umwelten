@@ -1,5 +1,20 @@
 # Decisions
 
+## 2026-11-29: Bee vision resolves a guide, then a compass
+
+The bee picture is a translation of documented signals, not a new sense and
+not bee experience. Rudbeckia keeps the measured upper-face UV bullseye.
+At a larger distance the guide reads as a coarser contrast beacon. Giurfa
+et al. 1996 measured about 5° for a target with both chromatic and green
+contrast, and about 15° for chromatic contrast without green contrast. Their
+suggestion that green contrast helps detection farther away assumes the bee
+has already learned the color. Tying that reveal to airspeed is a screen
+choice, not that result. Optic flow is drawn as a radial streak that dies
+with airspeed, after Srinivasan et al. 1996. Salvia and yarrow guides are
+assigned schematics so the court has more than one floral signal, and the
+drawer says so. Sky polarization stays secondary and strengthens when the
+gaze goes up. The sharp plane follows the flower in front of the camera.
+
 ## 2026-11-29: Keep wing audio behind the garden
 
 Use one quiet triangle tone to signal flight effort. Fade it out on landing

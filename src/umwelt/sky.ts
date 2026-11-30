@@ -44,20 +44,20 @@ export function createPolarizationDome(sun: Vector3): PolarizationDome {
         float halo = pow(clamp(alignment, 0.0, 1.0), 4.0);
         sky += vec3(1.0, 0.76, 0.44) * (glare * 0.95 + halo * 0.28);
 
-        // Celestial polarization compass arcs (e-vector rings centered on the sun)
+        // Faint e-vector arcs. A compass to consult overhead, not a target in the court.
         float angleFromSun = acos(clamp(alignment, -1.0, 1.0));
         float maxPolar = sin(angleFromSun);
-        float rings = pow(0.5 + 0.5 * cos(angleFromSun * 18.0), 10.0);
+        float rings = smoothstep(0.55, 0.92, 0.5 + 0.5 * cos(angleFromSun * 10.0));
         vec3 axis = normalize(cross(sun, vec3(0.0, 1.0, 0.0)) + vec3(0.0001, 0.0, 0.0));
         vec3 tangent = dir - sun * alignment;
         float tLen = length(tangent);
         vec3 safe = tLen > 0.001 ? tangent / tLen : vec3(1.0, 0.0, 0.0);
-        float spokes = pow(abs(sin(dot(safe, axis) * 9.0)), 14.0);
-        float skyMask = smoothstep(0.06, 0.26, elev) * smoothstep(0.15, 0.75, maxPolar);
-        float pattern = clamp(rings * 0.78 + spokes * 0.45, 0.0, 1.0) * skyMask;
-
-        vec3 beeSky = mix(sky * vec3(0.58, 0.74, 0.96), vec3(0.26, 0.62, 1.0), pattern * 0.88);
-        sky = mix(sky, beeSky, clamp(uShow, 0.0, 1.0));
+        float spokes = smoothstep(0.78, 0.98, abs(sin(dot(safe, axis) * 4.0)));
+        float skyMask = smoothstep(0.28, 0.58, elev) * smoothstep(0.25, 0.65, maxPolar);
+        float pattern = max(rings * 0.9, spokes * 0.55) * skyMask;
+        float show = clamp(uShow, 0.0, 1.0);
+        vec3 cooled = mix(sky, sky * vec3(0.82, 0.9, 1.06), show * 0.4);
+        sky = mix(cooled, vec3(0.12, 0.46, 0.95), pattern * show * 0.78);
         gl_FragColor = linearToOutputTexel(vec4(sky, 1.0));
       }
     `,

@@ -111,9 +111,11 @@ export function createGarden(software: boolean): Garden {
   const grassMat = new MeshStandardMaterial({ color: '#617a44', roughness: 0.86 });
   grassMat.userData.reflectance = [0.11, 0.22, 0.58];
   const salviaMat = new MeshStandardMaterial({ color: '#7a56b8', roughness: 0.72 });
-  salviaMat.userData.reflectance = [0.46, 0.76, 0.24];
+  salviaMat.userData.reflectance = [0.62, 0.86, 0.16];
+  salviaMat.userData.floralGuide = 1;
   const yarrowMat = new MeshStandardMaterial({ color: '#f7f1de', roughness: 0.78 });
-  yarrowMat.userData.reflectance = [0.22, 0.56, 0.62];
+  yarrowMat.userData.reflectance = [0.42, 0.7, 0.78];
+  yarrowMat.userData.floralGuide = 2;
 
   // Courtyard floor & patterned brick path with curb stones
   const ground = new Mesh(new BoxGeometry(6.4, 0.16, 8.2), floorTile);
@@ -305,9 +307,9 @@ export function createGarden(software: boolean): Garden {
           fog.far = 1.9;
           fog.color.set('#b8ae9f');
         } else if (species === 'bee') {
-          fog.near = 2.8;
-          fog.far = 9.5;
-          fog.color.set('#d5dfec');
+          fog.near = 4.4;
+          fog.far = 12;
+          fog.color.set('#7f947c');
         } else {
           fog.near = 8.5;
           fog.far = 26;

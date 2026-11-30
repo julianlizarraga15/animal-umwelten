@@ -24,7 +24,15 @@ export type PostMode = 'bloom-dof' | 'direct';
 
 export type Composer = {
   mode: PostMode;
-  render(scene: Scene, camera: PerspectiveCamera, focus: number, dof: number, desaturate: number, beeTint?: number): void;
+  render(
+    scene: Scene,
+    camera: PerspectiveCamera,
+    focus: number,
+    dof: number,
+    desaturate: number,
+    beeTint?: number,
+    flow?: number,
+  ): void;
   setSize(width: number, height: number): void;
   rebuild(): void;
   dispose(): void;
@@ -50,6 +58,7 @@ export function createComposer(renderer: WebGLRenderer): Composer {
     uDof: { value: 0.2 },
     uDesat: { value: 0 },
     uBeeTint: { value: 0 },
+    uFlow: { value: 0 },
     uTexel: { value: texel },
   };
   const blit = new ShaderMaterial({
@@ -98,7 +107,7 @@ export function createComposer(renderer: WebGLRenderer): Composer {
     set mode(next: PostMode) {
       mode = next;
     },
-    render(scene, camera, focus, dof, desaturate, beeTint = 0): void {
+    render(scene, camera, focus, dof, desaturate, beeTint = 0, flow = 0): void {
       renderer.info.reset();
       if (mode === 'direct') {
         renderer.setRenderTarget(null);
@@ -126,6 +135,7 @@ export function createComposer(renderer: WebGLRenderer): Composer {
         blitUniforms.uDof.value = dof;
         blitUniforms.uDesat.value = desaturate;
         blitUniforms.uBeeTint.value = beeTint;
+        blitUniforms.uFlow.value = flow;
         quad.material = blit;
         renderer.setRenderTarget(null);
         renderer.render(blitScene, blitCamera);
@@ -203,6 +213,8 @@ const COMPOSITE_FRAGMENT = /* glsl */ `
   uniform float uDof;
   uniform float uDesat;
   uniform float uBeeTint;
+  uniform float uFlow;
+  uniform vec2 uTexel;
   vec3 aces(vec3 x) {
     return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
   }
@@ -214,13 +226,30 @@ const COMPOSITE_FRAGMENT = /* glsl */ `
     float viewZ = (2.0 * uNear * uFar) / (uFar + uNear - ndc * (uFar - uNear));
     float dist = max(0.0, -viewZ);
     float coc = clamp(abs(dist - uFocus) / max(uFocus, 0.02), 0.0, 1.0);
-    vec3 color = mix(sharp, soft, clamp(coc * uDof, 0.0, 0.86));
-    vec3 bloom = max(soft - vec3(0.56), vec3(0.0));
-    vec3 bloomTint = mix(vec3(0.36, 0.24, 0.12), vec3(0.18, 0.24, 0.34), uBeeTint);
-    color += bloom * bloomTint;
+    float bee = clamp(uBeeTint, 0.0, 1.0);
+    float flow = clamp(uFlow, 0.0, 1.0);
+    float acuity = smoothstep(0.95, 2.6, dist) * bee;
+    vec3 color = mix(sharp, soft, clamp(coc * uDof + acuity * 0.42, 0.0, 0.68));
+    vec2 radial = vUv - vec2(0.5);
+    float radius = length(radial);
+    vec2 dir = radius > 0.001 ? radial / radius : vec2(0.0);
+    vec2 kick = dir * uTexel * (14.0 + 56.0 * radius) * flow;
+    vec2 aheadUv = clamp(vUv + kick, vec2(0.001), vec2(0.999));
+    vec2 behindUv = clamp(vUv - kick, vec2(0.001), vec2(0.999));
+    vec3 downstream = texture2D(tColor, behindUv).rgb;
+    color = mix(color, downstream, clamp(flow * radius * 1.55, 0.0, 0.36));
+    float greenHere = dot(sharp, vec3(0.12, 0.78, 0.1));
+    float greenAhead = dot(texture2D(tColor, aheadUv).rgb, vec3(0.12, 0.78, 0.1));
+    color += vec3(0.025, 0.16, 0.03) * abs(greenAhead - greenHere) * flow * (0.3 + radius);
+    float settle = bee * (1.0 - flow) * (1.0 - smoothstep(0.06, 0.5, dist));
+    color += (sharp - soft) * settle * 0.4;
+    vec3 bloom = max(soft - vec3(mix(0.56, 0.38, bee)), vec3(0.0));
+    vec3 bloomTint = mix(vec3(0.36, 0.24, 0.12), vec3(0.7, 0.5, 0.14), bee);
+    color += bloom * bloomTint * mix(1.0, 1.2, bee);
     float luma = dot(color, vec3(0.2126, 0.7152, 0.0722));
     color = mix(color, vec3(luma), clamp(uDesat, 0.0, 1.0));
-    vec3 grade = mix(vec3(1.06, 1.0, 0.92), vec3(0.92, 1.02, 1.15), uBeeTint);
+    color = mix(vec3(luma), color, mix(1.0, 1.14, bee));
+    vec3 grade = mix(vec3(1.06, 1.0, 0.92), vec3(1.02, 1.06, 1.0), bee);
     color = aces(color * grade);
     gl_FragColor = linearToOutputTexel(vec4(color, 1.0));
   }

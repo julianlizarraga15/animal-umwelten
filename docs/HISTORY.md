@@ -1,5 +1,27 @@
 # History
 
+## 2026-11-29: Bee-signal corrections
+
+Ordered every reversed `smoothstep` so the guide and the salvia throat no
+longer depend on undefined GLSL. The sharp plane follows a rudbeckia in
+front of the camera, and falls back to a mid distance when none is ahead.
+The drawer now states Giurfa et al. 1996 as 5° with chromatic plus green
+contrast and 15° with chromatic contrast and no green contrast, and places
+the speed-to-beacon link under poetic license.
+
+## 2026-11-29: Bee vision resolves a floral guide
+
+The bee picture now separates three documented signals. Rudbeckia is a
+green-contrast beacon at distance and, once the flight slows near the head,
+a false-color bullseye: violet where the upper petal absorbs UV, yellow where
+it reflects it. Salvia reads blue and yarrow bright, with assigned schematic
+guides the drawer labels as unmeasured. Flight adds a radial optic-flow streak
+that dies with airspeed, and the sharp plane follows the nearest flower.
+Sky polarization stays a compass you see by looking up. Tab still returns the
+human picture, including the red brick path. Typecheck, the production build,
+and `npm run check:browser` passed on Windows with SwiftShader. Not committed
+or deployed.
+
 ## 2026-11-29: Quieter wing audio and clearer bee-view wording
 
 Replaced the two wing oscillators with one quieter triangle tone.
