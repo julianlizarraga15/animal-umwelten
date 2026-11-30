@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Find the fly by feel</title>
+<style>
+  :root { color-scheme: dark; font: 1.125rem/1.6 system-ui, sans-serif; }
+  body { margin: 0; background: #151816; color: #e9ede6; }
+  main { max-width: 35rem; margin: 12vh auto; padding: 1.5rem; }
+  h1 { font: 2.65rem/1.1 Georgia, serif; }
+  p { max-width: 32rem; }
+  button {
+    font: inherit; padding: .55rem .95rem; color: inherit;
+    background: #2a352e; border: 1px solid #929d8e; border-radius: .35rem;
+  }
+  button:focus-visible { outline: 3px solid #e7c791; outline-offset: 3px; }
+  button:disabled { opacity: .55; }
+  #controls:not([hidden]) { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: 1.5rem; }
+  #status { min-height: 1.6em; color: #c9cebd; }
+  li { margin: .5rem 0; }
+</style>
+<main>
+  <h1>Find the fly by feel</h1>
+  <p>Put on headphones at a comfortable level. Start, then close your eyes.</p>
+  <p>Use <kbd>←</kbd> and <kbd>→</kbd> to turn. Press <kbd>Space</kbd> to pluck in the direction you face.
+    Press <kbd>Enter</kbd> when you think you’ve found the loaded silk. The second round starts immediately.</p>
+  <button id="start" type="button">Start headphone trial</button>
+  <p id="status" role="status"></p>
+  <div id="controls" hidden>
+    <button id="left" type="button">Turn left</button>
+    <button id="right" type="button">Turn right</button>
+    <button id="pluck" type="button">Pluck</button>
+    <button id="confirm" type="button" disabled>Here</button>
+  </div>
+  <ol id="results" hidden aria-label="Round results"></ol>
+</main>
+<script>
+  const start = document.querySelector('#start');
+  const status = document.querySelector('#status');
+  const controls = document.querySelector('#controls');
+  const confirm = document.querySelector('#confirm');
+  const results = document.querySelector('#results');
+  const sectorNames = ['12 o’clock', '3 o’clock', '6 o’clock', '9 o’clock'];
+  const turnDegrees = 30;
+  let context;
+  let voice;
+  let trial;
+  let rounds = [];
+
+  function randomIndex(count) {
+    return Math.floor(Math.random() * count);
+  }
+
+  function facingSector(yaw) {
+    return Math.floor(((yaw + 45) % 360) / 90);
+  }
+
+  function startRound(exclude) {
+    const sectors = [0, 1, 2, 3].filter((sector) => sector !== exclude);
+    const target = sectors[randomIndex(sectors.length)];
+    const otherHeadings = Array.from({ length: 12 }, (_, index) => index * turnDegrees)
+      .filter((yaw) => yaw !== rounds.at(-1)?.initialYaw);
+    const initialYaw = otherHeadings[randomIndex(otherHeadings.length)];
+    trial = { target, initialYaw, yaw: initialYaw, plucks: 0, sampled: new Set() };
+    status.textContent = `Round ${rounds.length + 1} of 2`;
+    confirm.disabled = true;
+  }
+
+  function stopNote() {
+    if (!voice) return;
+    const now = context.currentTime;
+    voice.gain.gain.cancelAndHoldAtTime(now);
+    voice.gain.gain.linearRampToValueAtTime(0, now + 0.015);
+    voice.oscillator.stop(now + 0.018);
+    voice = undefined;
+  }
+
+  function turn(direction) {
+    if (!trial) return;
+    stopNote();
+    trial.yaw = (trial.yaw + direction * turnDegrees + 360) % 360;
+    confirm.disabled = !trial.sampled.has(facingSector(trial.yaw));
+  }
+
+  function pluck() {
+    if (!trial) return;
+    const sector = facingSector(trial.yaw);
+    trial.plucks++;
+    trial.sampled.add(sector);
+    confirm.disabled = false;
+    stopNote();
+    const now = context.currentTime;
+    const oscillator = context.createOscillator();
+    const gain = context.createGain();
+    const level = sector === trial.target ? 0.095 : 0.025;
+    oscillator.type = 'triangle';
+    oscillator.frequency.value = 220;
+    gain.gain.setValueAtTime(0, now);
+    gain.gain.linearRampToValueAtTime(level, now + 0.045);
+    gain.gain.setValueAtTime(level, now + 0.32);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.52);
+    oscillator.connect(gain).connect(context.destination);
+    oscillator.onended = () => {
+      oscillator.disconnect();
+      gain.disconnect();
+      if (voice?.oscillator === oscillator) voice = undefined;
+    };
+    oscillator.start(now);
+    oscillator.stop(now + 0.53);
+    voice = { oscillator, gain };
+  }
+
+  function lockAnswer() {
+    if (!trial || confirm.disabled) return;
+    stopNote();
+    const answer = facingSector(trial.yaw);
+    rounds.push({ ...trial, answer });
+    if (rounds.length === 1) {
+      startRound(trial.target);
+      return;
+    }
+    trial = undefined;
+    controls.hidden = true;
+    status.textContent = `${rounds.filter((round) => round.answer === round.target).length} of 2 sectors found.`;
+    results.replaceChildren(...rounds.map((round) => {
+      const row = document.createElement('li');
+      row.textContent = `Started at ${round.initialYaw}° and chose ${round.yaw}° (${sectorNames[round.answer]}). Fly at ${sectorNames[round.target]}. ${round.plucks} plucks across ${round.sampled.size} sectors.`;
+      return row;
+    }));
+    results.hidden = false;
+    start.hidden = false;
+    start.textContent = 'Try again';
+    start.focus();
+  }
+
+  start.addEventListener('click', async () => {
+    start.disabled = true;
+    try {
+      context ??= new AudioContext();
+      await context.resume();
+      rounds = [];
+      results.hidden = true;
+      start.hidden = true;
+      controls.hidden = false;
+      document.querySelector('#pluck').focus();
+      startRound();
+    } catch {
+      status.textContent = 'Audio could not start in this browser.';
+    } finally {
+      start.disabled = false;
+    }
+  });
+
+  document.querySelector('#left').addEventListener('click', () => turn(-1));
+  document.querySelector('#right').addEventListener('click', () => turn(1));
+  document.querySelector('#pluck').addEventListener('click', pluck);
+  confirm.addEventListener('click', lockAnswer);
+  document.addEventListener('keydown', (event) => {
+    if (!trial || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (!['ArrowLeft', 'ArrowRight', 'Space', 'Enter'].includes(event.code)) return;
+    event.preventDefault();
+    if (event.repeat) return;
+    switch (event.code) {
+      case 'ArrowLeft': turn(-1); break;
+      case 'ArrowRight': turn(1); break;
+      case 'Space': pluck(); break;
+      case 'Enter': lockAnswer(); break;
+    }
+  });
+</script>

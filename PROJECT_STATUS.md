@@ -84,12 +84,28 @@ horizon.
 
 ## Next actions
 
-1. Watch one unreduced landing from across the court and judge the detour
-   and the 77 mm eye. The perch probe checks that the route misses the head.
-2. Listen to flight, coasting, and landing with headphones to judge the
-   revised wing tone in the garden mix. Continue the embodied-minute
-   listening pass in `docs/plans/20261129-astonish.md`.
-3. Write down the words actually used. Phone sign-off stays after that sitting.
+1. Run the local headphone trial in
+   [Find the fly by feel](docs/plans/20261130-spider-embodiment.md) with
+   one person. Record both headings and what they used to choose.
+2. If the visitor finds both sectors by comparing returns, test one step
+   onto the supporting thread and one onto a neighbor in the garden.
+3. Finish the bee listening pass in `docs/plans/20261129-astonish.md`.
+   Judge one unreduced landing across the court and listen to the wing
+   tone in flight and on landing.
+
+## Spider redesign proposal
+
+The standalone trial at `experiments/spider-headphone/index.html` tests whether
+a person can turn and pluck to find the louder of four sectors. The
+Chromium probe verified rendered sound contrast, both input methods,
+recorded headings, and delayed disclosure of the answers. A human
+headphone sitting is pending. The production app is unchanged.
+
+The current garden's hub pluck indicates that the fly has landed but
+plays its return at the visitor's position. The production build and
+targeted spider browser check passed. The full Windows browser run
+wrote its passing assertions, then exited with status 143. The capture
+at `test-results/patio/spider-baseline.png` informed the visual diagnosis.
 
 The embodied-minute plan is `docs/plans/20261129-first-person-umwelten.md`.
 The experience horizon is `docs/plans/20261129-astonish.md`.
