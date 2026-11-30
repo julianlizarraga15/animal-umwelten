@@ -48,12 +48,19 @@ export type YardBounds = {
   readonly maxZ: number;
 };
 
+export type FlowerPerch = {
+  readonly look: Vector3;
+  readonly eye: Vector3;
+  readonly up: Vector3;
+};
+
 export type Garden = {
   readonly scene: Scene;
   readonly sun: Vector3;
   readonly colliders: readonly Collider[];
   readonly bounds: YardBounds;
   readonly flowers: readonly Vector3[];
+  readonly perches: readonly FlowerPerch[];
   readonly windowPoint: Vector3;
   readonly web: WebGraph;
   readonly actors: Actors;
@@ -190,8 +197,8 @@ export function createGarden(software: boolean): Garden {
   const heroClump = plantRudbeckiaClump(randomStream('rudbeckia-hero'), heroBase, terracotta, soil, stemMat, leafProto, 1.05, true);
   const secondClump = plantRudbeckiaClump(randomStream('rudbeckia-second'), secondBase, terracotta, soil, stemMat, leafProto, 0.82, true);
   scene.add(heroClump.group, secondClump.group);
-
-  const flowers = [heroClump.primaryHead, secondClump.primaryHead];
+  const perches = [perchFrom(heroClump.primaryHead), perchFrom(secondClump.primaryHead)];
+  const flowers = perches.map((perch) => perch.look);
   const colliders: Collider[] = [
     { x: heroBase.x, z: heroBase.z, radius: 0.4 },
     { x: secondBase.x, z: secondBase.z, radius: 0.35 },
@@ -278,6 +285,7 @@ export function createGarden(software: boolean): Garden {
     colliders,
     bounds,
     flowers,
+    perches,
     windowPoint,
     web,
     actors,
@@ -385,7 +393,7 @@ function plantRudbeckiaClump(
   leafProto: Object3D,
   scale: number,
   guided: boolean,
-): { readonly group: Group; readonly primaryHead: Vector3 } {
+): { readonly group: Group; readonly primaryHead: Object3D } {
   const group = createPot(terracotta, soil, scale);
   group.position.copy(base);
   addBasalRosette(group, leafProto, 6, scale * 1.15, 0.36 * scale);
@@ -396,8 +404,10 @@ function plantRudbeckiaClump(
     { offset: new Vector3(0.14 * scale, 0.36 * scale + 0.36 * scale, -0.1 * scale), tiltX: 0.5, tiltZ: -0.32, headScale: scale * 0.72 },
   ] as const;
 
+  let primaryHead: Object3D | null = null;
   for (const spec of specs) {
     const head = createRudbeckiaHead(random, guided);
+    if (!primaryHead) primaryHead = head.root;
     head.root.position.copy(spec.offset);
     head.root.scale.setScalar(spec.headScale);
     head.root.rotation.set(spec.tiltX, random() * 0.6 - 0.3, spec.tiltZ);
@@ -411,8 +421,20 @@ function plantRudbeckiaClump(
     group.add(stem, head.root);
   }
 
-  const primaryHead = base.clone().add(specs[0].offset);
+  if (!primaryHead) throw new Error('A rudbeckia clump needs a primary head');
+  group.updateWorldMatrix(true, true);
   return { group, primaryHead };
+}
+
+const PERCH_CLEARANCE = 0.077;
+
+function perchFrom(head: Object3D): FlowerPerch {
+  head.updateWorldMatrix(true, false);
+  const look = new Vector3();
+  const up = new Vector3(0, 1, 0);
+  head.getWorldPosition(look);
+  up.transformDirection(head.matrixWorld).normalize();
+  return { look, eye: look.clone().addScaledVector(up, PERCH_CLEARANCE), up };
 }
 
 function addBasalRosette(parent: Group, leafProto: Object3D, count: number, scale: number, y: number): void {

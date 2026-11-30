@@ -1,6 +1,6 @@
 # Project status
 
-Handoff updated: 2026-11-29.
+Handoff updated: 2026-11-30.
 
 ## Project goal
 
@@ -42,10 +42,15 @@ yarrow, climbing wall vines, a sharp violet/yellow UV bullseye in linear space,
 and finer luminous silk threads with clear turquoise/amber signal coloring in
 both spider view and "Capas del jardín".
 
-The bee wing tone is quieter and fades out on landing. The science drawer
-explains the distance-dependent UV guide, the assigned salvia and yarrow
-patterns, the optic-flow streak, and the sky compass. The pass is
-`docs/plans/20261129-bee-signals.md`.
+The bee wing tone is quieter and fades out on landing. **Posarse** no longer
+seeks the head pivot. It settles onto an eye 77 mm out along the head's own
+up axis, looking at the disk, and only when that head is already near and in
+front. A press from too far away, or while facing away, does nothing. Takeoff
+thrust leaves along that axis, including while reduced motion is on. The
+science drawer explains the distance-dependent UV guide, the assigned salvia
+and yarrow patterns, the optic-flow streak, and the sky compass. The pass is
+`docs/plans/20261129-bee-signals.md`. The perch is
+`docs/plans/20261130-bee-perch.md`.
 
 ## Validation
 
@@ -57,21 +62,24 @@ confirmed lower wing output in flight, louder wings under effort, no wing
 output while landed, and a silent mix when muted. Headphone comfort remains
 unverified.
 
-On 2026-11-29, after the bee-signal corrections, `npm run typecheck`, `npm run build`,
-and `npm run check:browser` passed again on Windows. The same suite covered the
-walk, the bee, the Tab lens, landing, the spider, rewind, layers, reduced
-motion, focus, WebGL loss, and emulated touch. Desktop post mode was
-`bloom-dof`. The build still prints the chunk-size warning (about 634 kB,
-gzip about 165 kB). SwiftShader frame times are not a 60 fps hardware
-measurement. Nobody has yet said the three sentences in the horizon.
+On 2026-11-30, after the perch change, `npm run typecheck`, `npm run check:perch`,
+`npm run build`, and `npm run check:browser` passed on Windows. The perch probe
+checked both heads, the opening landing, the half-second settle, a refused far
+press, a refused press while facing away, reduced-motion departure, and thrust
+staying outside the florets. The browser suite still lands from the opening
+pose with reduced motion on. The landed frame is `test-results/patio/bee-perch-desktop.png`:
+the disk fills the view and the court is visible past the rays. Headphone
+comfort remains unverified. Nobody has yet said the three sentences in the
+horizon.
 
 ## Next actions
 
-1. Listen to flight, coasting, and landing with headphones to judge the
+1. Watch one unreduced landing in the running garden and judge the 77 mm
+   clearance and the half-second settle. The browser capture is the reduced-motion snap.
+2. Listen to flight, coasting, and landing with headphones to judge the
    revised wing tone in the garden mix. Continue the embodied-minute
    listening pass in `docs/plans/20261129-astonish.md`.
-2. Write down the words actually used.
-3. Phone sign-off stays after that sitting.
+3. Write down the words actually used. Phone sign-off stays after that sitting.
 
 The embodied-minute plan is `docs/plans/20261129-first-person-umwelten.md`.
 The experience horizon is `docs/plans/20261129-astonish.md`.

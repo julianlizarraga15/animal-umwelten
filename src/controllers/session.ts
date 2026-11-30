@@ -68,7 +68,7 @@ function mount(viewport: HTMLElement, errorMessage: HTMLElement): void {
   const timeline = createTimeline();
   const input = new ControlInput();
   const human = createHuman(garden.bounds, garden.colliders);
-  const bee = createBee(garden.flowers);
+  const bee = createBee(garden.perches);
   const spider = createSpider(garden.web);
   const camera = new PerspectiveCamera(56, 1, 0.03, 32);
   const rendered = createPose('human', human.pose.position, human.pose.yaw, human.pose.pitch);
@@ -248,7 +248,7 @@ function mount(viewport: HTMLElement, errorMessage: HTMLElement): void {
           human.update(dt, input, reduced);
           break;
         case 'bee':
-          bee.update(dt, input, timeline.time, garden.flowers, garden.bounds, reduced);
+          bee.update(dt, input, timeline.time, garden.perches, garden.bounds, reduced);
           break;
         case 'spider': {
           const plucked = spider.update(dt, input, phaseName, reduced);

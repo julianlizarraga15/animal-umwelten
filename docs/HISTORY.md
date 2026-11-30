@@ -1,5 +1,15 @@
 # History
 
+## 2026-11-30: The bee perches on the disk
+
+**Posarse** settles onto a viewpoint stored with each rudbeckia head: 77 mm
+out along the head's up axis, looking at the disk center. The press does
+nothing when that eye is far or off to the side. Thrust leaves along the
+same axis, including while reduced motion is on, so the departure no longer
+flies into the florets. `npm run check:perch`, typecheck, the production
+build, and `npm run check:browser` passed. The landed frame shows the disk,
+with the court past the rays.
+
 ## 2026-11-29: Bee-signal corrections
 
 Ordered every reversed `smoothstep` so the guide and the salvia throat no

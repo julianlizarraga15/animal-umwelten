@@ -8,6 +8,7 @@
     "typecheck": "tsc --noEmit",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --host 0.0.0.0",
+    "check:perch": "node scripts/probe-perch.mjs",
     "check:browser": "npm run build && node scripts/verify-browser.mjs"
   },
   "dependencies": {

@@ -1,5 +1,15 @@
 # Decisions
 
+## 2026-11-30: Posarse is a viewpoint
+
+Landing seeks no longer fly the camera into the tilted rudbeckia. Each primary
+head exports an eye 77 mm out on its own up axis and a look point at the disk
+center. **Posarse** eases there only when that eye is within 0.45 m and about
+35° of the gaze. Otherwise the press does nothing. Thrust leaves along the
+head's up axis, because the settled heading looks down into the florets.
+Reduced motion snaps both the arrival and that departure. The window stays
+outside the landed frame. The plan is `docs/plans/20261130-bee-perch.md`.
+
 ## 2026-11-29: Bee vision resolves a guide, then a compass
 
 The bee picture is a translation of documented signals, not a new sense and

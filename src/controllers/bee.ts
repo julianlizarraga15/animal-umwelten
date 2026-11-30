@@ -1,8 +1,8 @@
 import { Vector3 } from 'three';
-import type { YardBounds } from '../world/garden';
+import type { FlowerPerch, YardBounds } from '../world/garden';
 import { windAt } from '../world/wind';
 import type { ControlInput } from './input';
-import { createPose, PITCH_LIMIT, type Pose } from './pose';
+import { createPose, lerpAngle, PITCH_LIMIT, type Pose } from './pose';
 
 const WIND = new Vector3();
 const WISH = new Vector3();
@@ -12,14 +12,20 @@ const RIGHT = new Vector3();
 const PREVIOUS = new Vector3();
 const ANCHOR = new Vector3();
 const BRACE = new Vector3();
-const LANDING_OFFSET = new Vector3(0, 0.012, 0);
+const PERCH_UP = new Vector3(0, 1, 0);
+const SETTLE_FROM = new Vector3();
 
 const BURST_SPEED = 2.45;
 const BURST_RESPONSE = 6.2;
 const HOVER_RESPONSE = 1.15;
 const WIND_DRIFT = 0.92;
 const WIND_WHILE_BURSTING = 0.34;
-const LAND_ARRIVE = 0.02;
+const GATE_DISTANCE = 0.45;
+const GATE_ANGLE = (35 * Math.PI) / 180;
+const SETTLE_SECONDS = 0.5;
+const DEPART_THRESHOLD = 0.2;
+const LAUNCH_SPEED = 0.55;
+const REDUCED_HOP = 0.12;
 
 export type BeeBody = {
   readonly pose: Pose;
@@ -31,25 +37,57 @@ export type BeeBody = {
   readonly sway: number;
   readonly wingPhase: number;
   readonly wingRate: number;
-  update(dt: number, input: ControlInput, time: number, flowers: readonly Vector3[], bounds: YardBounds, reduced: boolean): void;
+  update(dt: number, input: ControlInput, time: number, perches: readonly FlowerPerch[], bounds: YardBounds, reduced: boolean): void;
 };
 
-export function createBee(flowers: readonly Vector3[]): BeeBody {
-  const home = flowers[0] ?? new Vector3();
+export function createBee(perches: readonly FlowerPerch[]): BeeBody {
+  const home = perches[0]?.look ?? new Vector3();
   const pose = createPose('bee', new Vector3(home.x + 0.18, home.y + 0.09, home.z + 0.18), 0.68, -0.34);
   const velocity = new Vector3();
   let landed = false;
-  let landing = false;
+  let settling = false;
+  let settleTime = 0;
+  let settleYaw = 0;
+  let settlePitch = 0;
   let effort = 0.62;
   let lean = 0;
   let sway = 0;
   let wingPhase = 0;
   let thrust = 0;
+  let active: FlowerPerch | null = null;
 
-  const settle = (dt: number, bursting: boolean): void => {
+  const settleWings = (dt: number, bursting: boolean): void => {
     const goal = landed ? 0.045 : bursting ? 0.74 + clamp(velocity.length() / BURST_SPEED, 0, 1) * 0.26 : 0.64;
     effort += (goal - effort) * Math.min(1, dt * 5);
     wingPhase = (wingPhase + dt * (172 + effort * 86) * Math.PI * 2) % (Math.PI * 8);
+  };
+
+  const commit = (perch: FlowerPerch): void => {
+    active = perch;
+    pose.position.copy(perch.eye);
+    aimAt(pose, perch.eye, perch.look);
+    ANCHOR.copy(perch.eye);
+    PERCH_UP.copy(perch.up);
+    velocity.set(0, 0, 0);
+    BRACE.set(0, 0, 0);
+    landed = true;
+    settling = false;
+  };
+
+  const depart = (input: ControlInput, reduced: boolean): void => {
+    const thrustOff = input.forward > DEPART_THRESHOLD;
+    landed = false;
+    settling = false;
+    if (reduced) {
+      pose.position.addScaledVector(PERCH_UP, REDUCED_HOP);
+      if (thrustOff) aimAlong(pose, PERCH_UP);
+      velocity.set(0, 0, 0);
+      return;
+    }
+    if (thrustOff) aimAlong(pose, PERCH_UP);
+    heading(pose, FORWARD, RIGHT);
+    velocity.addScaledVector(FORWARD, LAUNCH_SPEED);
+    if (!thrustOff) velocity.y += Math.max(0, input.lift) * 0.35;
   };
 
   return {
@@ -59,7 +97,7 @@ export function createBee(flowers: readonly Vector3[]): BeeBody {
     },
     set landed(next: boolean) {
       landed = next;
-      if (next) landing = false;
+      if (next) settling = false;
     },
     get thrust() {
       return thrust;
@@ -94,45 +132,58 @@ export function createBee(flowers: readonly Vector3[]): BeeBody {
       input.consumeOutPulses();
       input.consumeRadialPulses();
       thrust = input.forward;
-      if (input.consumeLand()) landing = true;
+      const landPressed = input.consumeLand();
       if (reduced) {
         velocity.set(0, 0, 0);
         lean = 0;
         sway = 0;
-        if (landing) {
-          pose.position.copy(anchorOn(nearestFlower(pose.position, points)));
-          landed = true;
-          landing = false;
+        if (settling && active) commit(active);
+        if (landPressed && !landed) {
+          const perch = choosePerch(pose, points);
+          if (perch) commit(perch);
         }
+        if (landed && departing(input)) depart(input, true);
         effort = landed ? 0.04 : 0.4;
-        settle(dt, false);
+        settleWings(dt, false);
+        clampPosition(pose, bounds);
         return;
       }
-      if (landing && !landed) {
-        const flower = anchorOn(nearestFlower(pose.position, points));
-        seekPoint(pose, velocity, flower, dt);
-        lean = damp(lean, 0.04, dt);
-        sway = damp(sway, 0, dt);
-        if (pose.position.distanceTo(flower) < LAND_ARRIVE) {
-          pose.position.copy(flower);
-          velocity.multiplyScalar(0.12);
-          BRACE.set(0, 0, 0);
-          landed = true;
-          landing = false;
+      if (settling && active) {
+        settleTime += dt;
+        const progress = smoothstep(Math.min(1, settleTime / SETTLE_SECONDS));
+        pose.position.lerpVectors(SETTLE_FROM, active.eye, progress);
+        pose.yaw = lerpAngle(settleYaw, yawToward(active.eye, active.look), progress);
+        pose.pitch = clamp(settlePitch + (pitchToward(active.eye, active.look) - settlePitch) * progress, -PITCH_LIMIT, PITCH_LIMIT);
+        velocity.set(0, 0, 0);
+        if (progress >= 1) commit(active);
+        clampPosition(pose, bounds);
+        settleWings(dt, false);
+        return;
+      }
+      if (landPressed && !landed) {
+        const perch = choosePerch(pose, points);
+        if (perch) {
+          active = perch;
+          settling = true;
+          settleTime = 0;
+          SETTLE_FROM.copy(pose.position);
+          settleYaw = pose.yaw;
+          settlePitch = pose.pitch;
         }
-      } else if (landed) {
+      }
+      if (settling) {
+        clampPosition(pose, bounds);
+        settleWings(dt, false);
+        return;
+      }
+      if (landed) {
         windAt(time, pose.position, WIND);
         BRACE.lerp(TARGET.copy(WIND).multiplyScalar(0.011), 1 - Math.exp(-dt * 4));
         pose.position.copy(ANCHOR).add(BRACE);
         velocity.multiplyScalar(Math.exp(-dt * 6));
         lean = damp(lean, input.forward * 0.02, dt);
         sway = damp(sway, 0, dt);
-        if (Math.abs(input.forward) > 0.2 || Math.abs(input.lift) > 0.2 || Math.abs(input.strafe) > 0.2) {
-          landed = false;
-          heading(pose, FORWARD, RIGHT);
-          velocity.addScaledVector(FORWARD, 0.55);
-          velocity.y += Math.max(0, input.lift) * 0.35;
-        }
+        if (departing(input)) depart(input, false);
       } else {
         const amount = stick(input);
         heading(pose, FORWARD, RIGHT);
@@ -156,25 +207,58 @@ export function createBee(flowers: readonly Vector3[]): BeeBody {
         lean = damp(lean, dotHorizontal(WISH, FORWARD) * 8, dt);
         sway = damp(sway, dotHorizontal(WISH, RIGHT) * 8, dt);
       }
-      pose.position.x = clamp(pose.position.x, bounds.minX, bounds.maxX);
-      pose.position.z = clamp(pose.position.z, bounds.minZ, bounds.maxZ);
-      pose.position.y = clamp(pose.position.y, 0.05, 2.5);
-      settle(dt, !landed && !landing && stick(input) > 0.15);
+      clampPosition(pose, bounds);
+      settleWings(dt, !landed && !settling && stick(input) > 0.15);
     },
   };
 }
 
-function seekPoint(pose: Pose, velocity: Vector3, point: Vector3, dt: number): void {
-  WISH.copy(point).sub(pose.position);
-  const distance = WISH.length();
-  if (distance > 1e-5) WISH.multiplyScalar(1 / distance);
-  TARGET.copy(WISH).multiplyScalar(clamp(distance * 2.1, 0.22, 1.35));
-  seek(velocity, TARGET, 5.4, dt);
-  pose.position.addScaledVector(velocity, dt);
+function choosePerch(pose: Pose, perches: readonly FlowerPerch[]): FlowerPerch | null {
+  heading(pose, FORWARD, RIGHT);
+  let best: FlowerPerch | null = null;
+  let bestAngle = GATE_ANGLE;
+  for (const perch of perches) {
+    WISH.copy(perch.eye).sub(pose.position);
+    const distance = WISH.length();
+    if (distance > GATE_DISTANCE) continue;
+    const angle = distance <= 1e-5 ? 0 : Math.acos(clamp(FORWARD.dot(WISH.multiplyScalar(1 / distance)), -1, 1));
+    if (angle > GATE_ANGLE || angle > bestAngle) continue;
+    best = perch;
+    bestAngle = angle;
+  }
+  return best;
 }
 
-function anchorOn(flower: Vector3): Vector3 {
-  return ANCHOR.copy(flower).add(LANDING_OFFSET);
+function departing(input: ControlInput): boolean {
+  return Math.abs(input.forward) > DEPART_THRESHOLD || Math.abs(input.lift) > DEPART_THRESHOLD || Math.abs(input.strafe) > DEPART_THRESHOLD;
+}
+
+function aimAt(pose: Pose, eye: Vector3, look: Vector3): void {
+  WISH.copy(look).sub(eye);
+  aimAlong(pose, WISH);
+}
+
+function aimAlong(pose: Pose, direction: Vector3): void {
+  pose.yaw = yawTowardVector(direction);
+  pose.pitch = clamp(pitchTowardVector(direction), -PITCH_LIMIT, PITCH_LIMIT);
+}
+
+function yawToward(eye: Vector3, look: Vector3): number {
+  return yawTowardVector(WISH.copy(look).sub(eye));
+}
+
+function pitchToward(eye: Vector3, look: Vector3): number {
+  return pitchTowardVector(WISH.copy(look).sub(eye));
+}
+
+function yawTowardVector(direction: Vector3): number {
+  return Math.atan2(-direction.x, -direction.z);
+}
+
+function pitchTowardVector(direction: Vector3): number {
+  const length = direction.length();
+  if (length <= 1e-5) return 0;
+  return Math.asin(clamp(direction.y / length, -1, 1));
 }
 
 function heading(pose: Pose, forward: Vector3, right: Vector3): void {
@@ -199,17 +283,14 @@ function damp(current: number, goal: number, dt: number): number {
   return current + (goal - current) * Math.min(1, dt * 8);
 }
 
-function nearestFlower(position: Vector3, flowers: readonly Vector3[]): Vector3 {
-  let best = flowers[0];
-  let bestDistance = Number.POSITIVE_INFINITY;
-  for (const flower of flowers) {
-    const distance = position.distanceToSquared(flower);
-    if (distance < bestDistance) {
-      best = flower;
-      bestDistance = distance;
-    }
-  }
-  return best ?? position;
+function smoothstep(value: number): number {
+  return value * value * (3 - 2 * value);
+}
+
+function clampPosition(pose: Pose, bounds: YardBounds): void {
+  pose.position.x = clamp(pose.position.x, bounds.minX, bounds.maxX);
+  pose.position.z = clamp(pose.position.z, bounds.minZ, bounds.maxZ);
+  pose.position.y = clamp(pose.position.y, 0.05, 2.5);
 }
 
 function clamp(value: number, min: number, max: number): number {

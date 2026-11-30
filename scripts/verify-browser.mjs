@@ -121,6 +121,7 @@ try {
   await page.waitForFunction(() => document.body.dataset.humanLens === '0');
   await page.locator('#land').click();
   await page.waitForFunction(() => document.body.dataset.landed === 'true');
+  await page.screenshot({ path: `${output}/bee-perch-desktop.png`, fullPage: true });
 
   spiderEvidence = await verifySpiderEmbodiment(page);
   await writeFile(`${output}/spider-web-desktop.png`, spiderEvidence.caught);
