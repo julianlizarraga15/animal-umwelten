@@ -1,5 +1,17 @@
 # History
 
+## 2026-12-15 The landing returns to the garden
+
+Human and spider views now show the recorded approach on the garden clock.
+The opening frames the rudbeckia beside a planted border. A depth conversion
+fix restores focus on the flower. A visible pulse follows a pluck on the web.
+
+## 2026-12-14 Land and watch your flight
+
+The local bee replay follows a visitor's final turn and landing. The browser
+probe checks that the actor passes through the recorded turn and repeats
+the same touchdown. Visitor recognition remains untested.
+
 ## 2026-11-30: Posarse works after the wind moves you
 
 The first perch gate only accepted a head already inside 0.45 m. Hovering

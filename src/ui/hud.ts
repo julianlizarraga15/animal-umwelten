@@ -1,3 +1,4 @@
+import type { ReplayStatus } from '../controllers/flight-replay';
 import type { ControlInput } from '../controllers/input';
 import { assertNever, type Species } from '../shared';
 import type { AudioState } from '../umwelt/audio';
@@ -6,11 +7,13 @@ export type HudActions = {
   setSpecies(species: Species): void;
   rewind(): void;
   scrub(time: number): void;
+  revisit(): void;
   toggleLayers(): void;
   setLens(held: boolean): void;
   toggleMute(): void;
   pluck(): void;
   land(): void;
+  replay(): void;
   crouch(): void;
 };
 
@@ -21,6 +24,9 @@ export type HudView = {
   layers: boolean;
   lens: boolean;
   landed: boolean;
+  replay: ReplayStatus;
+  flightStart: number | undefined;
+  replayAvailable: boolean;
   audio: AudioState;
   echo: string;
   reduced: boolean;
@@ -49,15 +55,35 @@ export function bindHud(canvas: HTMLCanvasElement, input: ControlInput, actions:
   const compare = requiredButton('compare');
   const pluck = requiredButton('pluck');
   const land = requiredButton('land');
+  const replay = requiredButton('replay');
+  const touchControls = document.querySelector<HTMLElement>('.touch-controls');
   const crouch = requiredButton('crouch');
   const mute = requiredButton('mute');
   const timeline = requiredInput('timeline');
   const dialog = document.querySelector<HTMLDialogElement>('#science-drawer');
   const hint = requiredElement('hint');
   const readout = requiredElement('timeline-readout');
+  const landing = requiredButton('landing-marker');
+  landing.addEventListener('click', () => actions.revisit());
   const place = requiredElement('place-title');
   let timelineDragging = false;
   let lastHint = '';
+  let idleTimer: number | undefined;
+  let keyboardNavigation = false;
+  window.addEventListener('pointerdown', () => { keyboardNavigation = false; });
+
+  function showHint(): void {
+    document.body.dataset.hudIdle = 'false';
+    window.clearTimeout(idleTimer);
+    idleTimer = window.setTimeout(() => {
+      document.body.dataset.hudIdle = 'true';
+    }, 6500);
+  }
+
+  showHint();
+  window.addEventListener('pointerdown', showHint);
+  window.addEventListener('keydown', showHint);
+  document.querySelector('.hud')?.addEventListener('pointerenter', showHint);
 
   human.addEventListener('click', () => actions.setSpecies('human'));
   bee.addEventListener('click', () => actions.setSpecies('bee'));
@@ -67,8 +93,15 @@ export function bindHud(canvas: HTMLCanvasElement, input: ControlInput, actions:
   compare.addEventListener('pointerdown', () => actions.setLens(true));
   compare.addEventListener('pointerup', () => actions.setLens(false));
   compare.addEventListener('pointerleave', () => actions.setLens(false));
+  compare.addEventListener('pointercancel', () => actions.setLens(false));
+  compare.addEventListener('keydown', (event) => {
+    if (event.code === 'Space' || event.code === 'Enter') actions.setLens(true);
+  });
+  compare.addEventListener('keyup', () => actions.setLens(false));
+  compare.addEventListener('blur', () => actions.setLens(false));
   pluck.addEventListener('click', () => actions.pluck());
   land.addEventListener('click', () => actions.land());
+  replay.addEventListener('click', () => actions.replay());
   crouch.addEventListener('click', () => actions.crouch());
   mute.addEventListener('click', () => actions.toggleMute());
 
@@ -76,6 +109,9 @@ export function bindHud(canvas: HTMLCanvasElement, input: ControlInput, actions:
     timelineDragging = true;
   });
   timeline.addEventListener('pointerup', () => {
+    timelineDragging = false;
+  });
+  timeline.addEventListener('pointercancel', () => {
     timelineDragging = false;
   });
   timeline.addEventListener('input', () => actions.scrub(Number(timeline.value)));
@@ -86,6 +122,7 @@ export function bindHud(canvas: HTMLCanvasElement, input: ControlInput, actions:
     button.addEventListener('pointerdown', () => pressAxis(input, axis, direction));
     button.addEventListener('pointerup', () => releaseAxis(input, axis, direction));
     button.addEventListener('pointerleave', () => releaseAxis(input, axis, direction));
+    button.addEventListener('pointercancel', () => releaseAxis(input, axis, direction));
   }
   for (const button of document.querySelectorAll<HTMLButtonElement>('[data-look]')) {
     button.addEventListener('click', () => nudgeLook(input, button.dataset.look ?? ''));
@@ -116,10 +153,13 @@ export function bindHud(canvas: HTMLCanvasElement, input: ControlInput, actions:
     if (dialog?.open) return;
     if (event.target instanceof HTMLInputElement) return;
     if (event.repeat && event.code !== 'KeyW' && event.code !== 'KeyA' && event.code !== 'KeyS' && event.code !== 'KeyD') return;
+    if (event.code === 'Tab') {
+      if (event.shiftKey || document.body.dataset.species !== 'bee') keyboardNavigation = true;
+      if (keyboardNavigation) return;
+    }
     onKey(event, true, input, actions);
   }, true);
   window.addEventListener('keyup', (event) => {
-    if (event.target instanceof HTMLInputElement) return;
     onKey(event, false, input, actions);
   }, true);
 
@@ -131,22 +171,37 @@ export function bindHud(canvas: HTMLCanvasElement, input: ControlInput, actions:
       human.setAttribute('aria-pressed', String(view.species === 'human'));
       bee.setAttribute('aria-pressed', String(view.species === 'bee'));
       spider.setAttribute('aria-pressed', String(view.species === 'spider'));
-      layers.hidden = view.species !== 'human';
+      const watching = view.replay !== 'off';
+      replay.hidden = watching ? view.reduced : !view.replayAvailable;
+      replay.disabled = !view.enabled || view.replay === 'playing';
+      const replayLabel = view.reduced ? 'Ver aterrizaje' : view.replay === 'ended' ? 'Volver a ver mi vuelo' : 'Ver mi vuelo';
+      if (replay.textContent !== replayLabel) replay.textContent = replayLabel;
+      layers.hidden = view.species !== 'human' || watching;
+      if (touchControls) touchControls.hidden = watching;
       compare.hidden = view.species !== 'bee';
       pluck.hidden = view.species !== 'spider';
       land.hidden = view.species !== 'bee';
-      crouch.hidden = view.species !== 'human';
+      crouch.hidden = view.species !== 'human' || watching;
       layers.setAttribute('aria-pressed', String(view.layers));
       compare.setAttribute('aria-pressed', String(view.lens));
       land.setAttribute('aria-pressed', String(view.landed));
-      mute.textContent = muteLabel(view.audio);
+      const audioLabel = muteLabel(view.audio);
+      if (mute.title !== audioLabel) {
+        mute.title = audioLabel;
+        mute.setAttribute('aria-label', audioLabel);
+      }
       mute.setAttribute('aria-pressed', String(view.audio === 'muted'));
       mute.disabled = view.audio === 'unavailable' || !view.enabled;
+      const flightStart = view.flightStart;
+      landing.hidden = flightStart === undefined || watching || view.species !== 'human' || view.reduced;
+      if (!landing.hidden && flightStart !== undefined) landing.style.left = (flightStart / 60 * 100) + '%';
       if (!timelineDragging) timeline.value = String(view.time);
+      timeline.style.setProperty('--progress', `${Number(timeline.value) / 60 * 100}%`);
       readout.textContent = formatMinute(view.time);
-      place.textContent = placeTitle(view.species);
+      place.textContent = watching ? 'Mi vuelo · Vista humana' : placeTitle(view.species);
       const hintText = hintFor(view);
       if (hintText !== lastHint) {
+        showHint();
         hint.textContent = hintText;
         lastHint = hintText;
       }
@@ -269,13 +324,17 @@ function nudgeLook(input: ControlInput, direction: string): void {
 }
 
 function hintFor(view: HudView): string {
+  if (view.replay === 'playing') return 'Mira tu aproximación a la flor. Pulsa Humano para volver al jardín.';
+  if (view.replay === 'ended') return 'La abeja se ha posado. Pulsa Humano para volver al jardín.';
+  if (view.flightStart !== undefined && view.species === 'human' && !view.reduced && view.phase === 'explore')
+    return 'Toca la marca dorada para volver junto a la flor y ver tu vuelo.';
   if (view.phase === 'transition') return 'Cambiando de cuerpo…';
   if (view.touch) {
     switch (view.species) {
       case 'human':
-        return 'Camina y mira con los botones. Agáchate para acercarte a las flores.';
+        return 'Arrastra para mirar. Elige un cuerpo para explorar.';
       case 'bee':
-        return 'Impulsa, sube y pósate. Mantén la lente humana para comparar.';
+        return 'Vuela hacia la flor y pulsa Posarse.';
       case 'spider':
         return 'Recorre los hilos y pulsa para sentir el eco de la mosca.';
       default:
@@ -286,7 +345,7 @@ function hintFor(view: HudView): string {
     case 'human':
       return 'WASD camina · Arrastra para mirar · 2 abeja · 3 araña · L capas · R rebobina';
     case 'bee':
-      return 'W impulsa · Espacio sube · X baja · F pósate · Mantén Tab para la lente humana';
+      return 'W impulsa · Espacio sube · X baja · F pósate · Tab lente · Mayús + Tab navegar';
     case 'spider':
       return 'W y S recorren el hilo · A y D cambian de radio · Espacio pulsa';
     default:
@@ -297,11 +356,11 @@ function hintFor(view: HudView): string {
 function placeTitle(species: Species): string {
   switch (species) {
     case 'human':
-      return 'Humano · Jardín de la tarde';
+      return 'Jardín de la tarde';
     case 'bee':
-      return 'Abeja · Contraste y viento';
+      return 'Contraste y viento';
     case 'spider':
-      return 'Araña · La red';
+      return 'La red';
     default:
       return assertNever(species);
   }

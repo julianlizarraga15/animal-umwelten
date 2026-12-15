@@ -7,8 +7,10 @@
     "dev": "vite --host 0.0.0.0",
     "typecheck": "tsc --noEmit",
     "build": "tsc --noEmit && vite build",
+    "build:offline": "npm run build && node scripts/standalone.mjs",
     "preview": "vite preview --host 0.0.0.0",
     "check:perch": "node scripts/probe-perch.mjs",
+    "check:replay": "node scripts/verify-replay.mjs",
     "check:browser": "npm run build && node scripts/verify-browser.mjs"
   },
   "dependencies": {

@@ -223,13 +223,31 @@ const COMPOSITE_FRAGMENT = /* glsl */ `
     vec3 soft = texture2D(tBlur, vUv).rgb;
     float depth = texture2D(tDepth, vUv).r;
     float ndc = depth * 2.0 - 1.0;
-    float viewZ = (2.0 * uNear * uFar) / (uFar + uNear - ndc * (uFar - uNear));
-    float dist = max(0.0, -viewZ);
-    float coc = clamp(abs(dist - uFocus) / max(uFocus, 0.02), 0.0, 1.0);
+    float dist = (2.0 * uNear * uFar) / (uFar + uNear - ndc * (uFar - uNear));
+
+    float coc = clamp(abs(dist - uFocus) / max(dist, 0.001), 0.0, 1.0);
     float bee = clamp(uBeeTint, 0.0, 1.0);
     float flow = clamp(uFlow, 0.0, 1.0);
     float acuity = smoothstep(0.95, 2.6, dist) * bee;
-    vec3 color = mix(sharp, soft, clamp(coc * uDof + acuity * 0.42, 0.0, 0.68));
+    float blur = smoothstep(0.04, 0.94, coc * uDof + acuity * 0.42);
+    vec3 defocused = soft;
+    if (blur > 0.08) {
+      // A disk aperture on the prefiltered half-size buffer keeps point highlights round.
+      vec2 ray = vec2(1.0, 0.0);
+      vec3 sum = vec3(0.0);
+      float weights = 0.0;
+      for (int i = 0; i < 16; i++) {
+        ray = mat2(-0.73737, 0.67549, -0.67549, -0.73737) * ray;
+        vec2 offset = ray * sqrt(float(i) + 0.5) * uTexel * min(4.0, 0.004 / uTexel.y) * blur;
+        vec3 tap = texture2D(tBlur, vUv + offset).rgb;
+        float sampleDepth = texture2D(tDepth, vUv + offset).r;
+        float weight = (1.0 + dot(tap, tap)) * smoothstep(-0.12, 0.0, (sampleDepth - depth) * dist / uNear);
+        sum += tap * weight;
+        weights += weight;
+      }
+      defocused = (sum + sharp * 0.06) / (weights + 0.06);
+    }
+    vec3 color = mix(sharp, defocused, blur);
     vec2 radial = vUv - vec2(0.5);
     float radius = length(radial);
     vec2 dir = radius > 0.001 ? radial / radius : vec2(0.0);
@@ -250,7 +268,8 @@ const COMPOSITE_FRAGMENT = /* glsl */ `
     color = mix(color, vec3(luma), clamp(uDesat, 0.0, 1.0));
     color = mix(vec3(luma), color, mix(1.0, 1.14, bee));
     vec3 grade = mix(vec3(1.06, 1.0, 0.92), vec3(1.02, 1.06, 1.0), bee);
-    color = aces(color * grade);
+    color = aces(color * grade * (1.0 - 0.65 * dot(radial, radial)));
+    color = color * vec3(0.98, 0.995, 0.97) + vec3(0.005, 0.012, 0.018) * (1.0 - color);
     gl_FragColor = linearToOutputTexel(vec4(color, 1.0));
   }
 `;

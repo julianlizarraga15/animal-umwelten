@@ -7,7 +7,7 @@ import { createPose, PITCH_LIMIT, type Pose } from './pose';
 const FROM = new Vector3();
 const TO = new Vector3();
 const SPAN_SECONDS = 0.34;
-const EYE = 0.006;
+const EYE = 0.013;
 
 export type SpiderBody = {
   readonly pose: Pose;
@@ -18,7 +18,7 @@ export type SpiderBody = {
 };
 
 export function createSpider(web: WebGraph): SpiderBody {
-  const pose = createPose('spider', new Vector3(), -1.15, -0.26);
+  const pose = createPose('spider', new Vector3(), -2.93, -0.31);
   let radial = 0;
   let ring = 0;
   let fromRadial = 0;

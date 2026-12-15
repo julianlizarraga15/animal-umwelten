@@ -294,13 +294,13 @@ function bladeMatrix(azimuth: number, pitch: number, radius: number, height: num
 }
 
 const DISK_RADIUS = 0.0118;
-const DISK_HEIGHT = 0.0115;
+export const DISK_HEIGHT = 0.0115;
 
 function domeHeight(radius: number): number {
   return DISK_HEIGHT * Math.max(0, 1 - (radius / DISK_RADIUS) ** 2) ** 0.62;
 }
 
-function createDisk(random: Random): Group {
+function createDisk(random: Random, small: boolean): Group {
   const disk = new Group();
   const profile: Vector2[] = [];
   for (let step = 0; step <= 24; step++) {
@@ -314,10 +314,10 @@ function createDisk(random: Random): Group {
   dome.castShadow = true;
   disk.add(dome);
 
-  const florets = 300;
+  const florets = small ? 115 : 300;
   const floretMaterial = new MeshPhysicalMaterial({ roughness: 0.62, sheen: 0.5, sheenColor: new Color("#7a3d22") });
   floretMaterial.userData.reflectance = [0.03, 0.05, 0.06];
-  const floretMesh = new InstancedMesh(new SphereGeometry(1, 8, 6), floretMaterial, florets);
+  const floretMesh = new InstancedMesh(new SphereGeometry(1, small ? 5 : 8, small ? 4 : 6), floretMaterial, florets);
   const pollenMaterial = new MeshStandardMaterial({ roughness: 0.75 });
   pollenMaterial.userData.reflectance = [0.08, 0.16, 0.68];
   const pollen = new InstancedMesh(new SphereGeometry(1, 6, 4), pollenMaterial, florets);
@@ -338,7 +338,7 @@ function createDisk(random: Random): Group {
     const slope = (domeHeight(radius + 0.0002) - domeHeight(Math.max(0, radius - 0.0002))) / 0.0004;
     normal.set(-slope * Math.cos(azimuth), 1, -slope * Math.sin(azimuth)).normalize();
     quaternion.setFromUnitVectors(up, normal);
-    const size = 0.00075 + 0.00035 * reach + 0.0002 * random();
+    const size = (0.00075 + 0.00035 * reach + 0.0002 * random()) * (small ? 1.5 : 1);
     const center = new Vector3(radius * Math.cos(azimuth), height, radius * Math.sin(azimuth));
     matrix.compose(center, quaternion, new Vector3(size, size * 1.5, size));
     floretMesh.setMatrixAt(index, matrix);
@@ -363,8 +363,10 @@ function createDisk(random: Random): Group {
 export type RudbeckiaHead = { readonly root: Group; setUvGuide(visible: boolean): void };
 
 /** Head centered on the disk, facing +y. `withUvGuide` adds the swappable UV encoding of the upper ray faces. */
-export function createRudbeckiaHead(random: Random, withUvGuide = false): RudbeckiaHead {
+export function createRudbeckiaHead(random: Random, withUvGuide = false, small = false): RudbeckiaHead {
   const head = new Group();
+  const rings = small ? 18 : 48;
+  const segments = small ? 14 : 32;
   const petals: BufferGeometry[] = [];
   const petalHairs: Matrix4[] = [];
   const bractHairs: Matrix4[] = [];
@@ -384,9 +386,9 @@ export function createRudbeckiaHead(random: Random, withUvGuide = false): Rudbec
         twist: (random() - 0.5) * 0.6,
         hue: 0.9 + 0.14 * random(),
       };
-      const geometry = ringSurface(48, 32, petalSample(spec));
+      const geometry = ringSurface(rings, segments, petalSample(spec));
       if (withUvGuide) {
-        const guided = ringSurface(48, 32, petalSample(spec, true));
+        const guided = ringSurface(rings, segments, petalSample(spec, true));
         geometry.setAttribute("colorUv", guided.getAttribute("color"));
         guided.dispose();
       }
@@ -416,10 +418,10 @@ export function createRudbeckiaHead(random: Random, withUvGuide = false): Rudbec
 
   const bracts: BufferGeometry[] = [];
   for (let index = 0; index < 13; index++) {
-    const geometry = ringSurface(18, 14, bractSample(0.019 + 0.004 * random(), 0.0042, 0.0007));
+    const geometry = ringSurface(small ? 8 : 18, small ? 6 : 14, bractSample(0.019 + 0.004 * random(), 0.0042, 0.0007));
     const azimuth = (index / 13) * Math.PI * 2 + random() * 0.2;
     geometry.applyMatrix4(bladeMatrix(azimuth, -0.55 - 0.25 * random(), DISK_RADIUS * 0.55, -0.0038));
-    scatterHairs(geometry, { count: 70, length: 0.0014, lean: 0.7, accept: () => true }, random, bractHairs);
+    scatterHairs(geometry, { count: small ? 0 : 70, length: 0.0014, lean: 0.7, accept: () => true }, random, bractHairs);
     bracts.push(geometry);
   }
   const bractMesh = new Mesh(
@@ -434,8 +436,8 @@ export function createRudbeckiaHead(random: Random, withUvGuide = false): Rudbec
   );
   receptacle.scale.set(1, 0.6, 1);
   receptacle.position.y = -0.0045;
-  head.add(petalMesh, bractMesh, receptacle, createDisk(random));
-  head.add(hairMesh(petalHairs, "#f3d48a"), hairMesh(bractHairs, "#d2d8bb"));
+  head.add(petalMesh, bractMesh, receptacle, createDisk(random, small));
+  if (!small) head.add(hairMesh(petalHairs, "#f3d48a"), hairMesh(bractHairs, "#d2d8bb"));
   const petalGeometry = petalMesh.geometry;
   const humanColors = petalGeometry.getAttribute("color");
   const uvColors = petalGeometry.getAttribute("colorUv");

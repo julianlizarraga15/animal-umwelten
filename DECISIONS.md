@@ -1,5 +1,23 @@
 # Decisions
 
+## 2026-12-15 Share the take across bodies
+
+Keep one landing in memory and timestamp it against the garden clock.
+The close camera can slow the action without changing the shared minute.
+The gold marker returns to the start of the recorded approach. The normal
+clock still wraps at 60 seconds.
+
+Keep Three.js for this experiment. World-space light, instanced planting and
+depth-aware focus let the visitor move through the same garden at each scale.
+
+## 2026-12-14 Record bee poses for the landing replay
+
+Keep up to three seconds in memory. Recording poses preserves steering and
+wind drift without simulating inputs again. Keep the time window even when
+the approach starts far away. A distance cutoff lost the turn in the
+browser trial. Ease the bee onto the disk during the final 0.2 seconds
+because the first-person eye stops above it.
+
 ## 2026-11-30: Posarse follows the head in front
 
 The 0.45 m gate made **Posarse** fail in the garden. Wind carries the opening

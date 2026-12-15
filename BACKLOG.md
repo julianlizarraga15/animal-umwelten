@@ -16,12 +16,18 @@
   Grab3D sunflower. After a material pass, the authored Rudbeckia and leaf
   hold beside the concept in close and oblique views. The user accepted them
   on 2026-11-18 and they now sit in the garden.
-- Get a visual verdict on the quieter garden. The flat leaves are gone. The
-  back wall is now sparse, and one upper leaf still enters from off-frame.
+- Review the [new courtyard](docs/plans/20261215-living-court.md) on hardware.
+  Check foliage edges against the flower, silk legibility in motion, and how
+  often visitors discover the gold marker without help.
 - At the reverse inspection pose, petal-back hairs read as isolated thorns.
 
 
 ## Next experiment
+
+- Test the [bee replay](docs/plans/20261214-bee-replay.md) with a visitor.
+  Compare the actual flight with a different
+  approach to the same head. Can visitors identify their own correction
+  without a trail or label? Watch whether they fly again to test the replay.
 
 - If the upper plaster still feels bare beside the reference, add more of
   the same broad leaf on the walls. Do not bring back a second leaf shape.

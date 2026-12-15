@@ -3,12 +3,13 @@ import { BackSide, Color, Mesh, ShaderMaterial, SphereGeometry, Vector3 } from '
 export type PolarizationDome = {
   readonly mesh: Mesh;
   setVisibility(amount: number): void;
-  follow(position: Vector3, far: number, sun: Vector3): void;
+  follow(position: Vector3, far: number, sun: Vector3, web: boolean): void;
 };
 
 export function createPolarizationDome(sun: Vector3): PolarizationDome {
   const uniforms = {
     uShow: { value: 0 },
+    uWeb: { value: false },
     uSun: { value: sun.clone().normalize() },
     uZenith: { value: new Color('#b9c6d6') },
     uMidSky: { value: new Color('#f2b684') },
@@ -29,6 +30,7 @@ export function createPolarizationDome(sun: Vector3): PolarizationDome {
     fragmentShader: /* glsl */ `
       varying vec3 vDir;
       uniform float uShow;
+      uniform bool uWeb;
       uniform vec3 uSun;
       uniform vec3 uZenith;
       uniform vec3 uMidSky;
@@ -58,6 +60,7 @@ export function createPolarizationDome(sun: Vector3): PolarizationDome {
         float show = clamp(uShow, 0.0, 1.0);
         vec3 cooled = mix(sky, sky * vec3(0.82, 0.9, 1.06), show * 0.4);
         sky = mix(cooled, vec3(0.12, 0.46, 0.95), pattern * show * 0.78);
+        if (uWeb) sky = mix(vec3(0.045, 0.09, 0.085), sky, smoothstep(0.08, 0.52, dir.y));
         gl_FragColor = linearToOutputTexel(vec4(sky, 1.0));
       }
     `,
@@ -71,7 +74,8 @@ export function createPolarizationDome(sun: Vector3): PolarizationDome {
     setVisibility(amount: number): void {
       uniforms.uShow.value = amount;
     },
-    follow(position: Vector3, far: number, direction: Vector3): void {
+    follow(position: Vector3, far: number, direction: Vector3, web: boolean): void {
+      uniforms.uWeb.value = web;
       mesh.position.copy(position);
       mesh.scale.setScalar(Math.max(0.2, far * 0.86));
       uniforms.uSun.value.copy(direction).normalize();

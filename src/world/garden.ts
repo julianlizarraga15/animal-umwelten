@@ -30,10 +30,12 @@ import {
   Vector3,
 } from 'three';
 import { colorTexture, mixRgb, randomStream, reliefTexture, rgb, tileableNoise, type Rgb } from '../procedural';
-import { createBroadLeaf, createRudbeckiaHead } from '../rudbeckia-specimen';
+import { createBroadLeaf, createRudbeckiaHead, DISK_HEIGHT } from '../rudbeckia-specimen';
 import type { FlyPhase, Species } from '../shared';
-import { bindSensoryMaterials } from '../umwelt/spectral';
+import { bindSensoryMaterials, sensoryUniforms } from '../umwelt/spectral';
 import { createPolarizationDome, type PolarizationDome } from '../umwelt/sky';
+import type { BeeFlightFrame } from '../controllers/flight-replay';
+import { createPlanting } from './planting';
 import { createActors, type Actors } from './actors';
 import { flyPhase } from './timeline';
 import { createWeb, WEB_RADIUS, type WebGraph } from './web-physics';
@@ -51,6 +53,7 @@ export type YardBounds = {
 export type FlowerPerch = {
   readonly look: Vector3;
   readonly eye: Vector3;
+  readonly contact: Vector3;
   readonly up: Vector3;
 };
 
@@ -66,7 +69,7 @@ export type Garden = {
   readonly actors: Actors;
   readonly uvPetals: boolean;
   readonly dome: PolarizationDome;
-  update(time: number, dt: number, reduced: boolean, species: Species, spiderNode: number, showSignals: boolean, camera: PerspectiveCamera): void;
+  update(time: number, dt: number, reduced: boolean, species: Species, spiderNode: number, showSignals: boolean, camera: PerspectiveCamera, replayBee?: BeeFlightFrame): void;
 };
 
 const UP = new Vector3(0, 1, 0);
@@ -82,12 +85,12 @@ const SIGNAL = new Color();
 
 export function createGarden(software: boolean): Garden {
   const scene = new Scene();
-  scene.background = new Color('#efb07a');
+  scene.background = new Color('#e3f1f2');
   scene.fog = new Fog('#f0c09a', 8.5, 26);
 
   const sun = new Vector3(-5.8, 5.2, 4.2).normalize();
-  const hemi = new HemisphereLight('#ffd5b0', '#3d4c33', 0.85);
-  const key = new DirectionalLight('#ffb068', software ? 1.85 : 2.55);
+  const hemi = new HemisphereLight('#c5e2ff', '#a89e79', 1.16);
+  const key = new DirectionalLight('#ffe0a9', 3.35);
   key.position.set(-5.8, 6.2, 4.2);
   key.target.position.set(0.1, 0.8, -0.8);
   key.castShadow = !software;
@@ -107,16 +110,12 @@ export function createGarden(software: boolean): Garden {
   trim.userData.reflectance = [0.16, 0.24, 0.36];
   const floorTile = tileMaterial();
   const brick = brickMaterial();
-  const terracotta = surfaceMaterial('#c46842', '#8a4630', 0.24);
+  const terracotta = surfaceMaterial('#b96748', '#783d2e', 0.24);
   terracotta.userData.reflectance = [0.05, 0.09, 0.14];
   const soil = surfaceMaterial('#4a3728', '#2a1e16', 0.3);
   soil.userData.reflectance = [0.04, 0.07, 0.10];
   const stemMat = new MeshStandardMaterial({ color: '#586d3e', roughness: 0.84 });
   stemMat.userData.reflectance = [0.10, 0.20, 0.54];
-  const vineWood = new MeshStandardMaterial({ color: '#5b4434', roughness: 0.9 });
-  vineWood.userData.reflectance = [0.06, 0.10, 0.16];
-  const grassMat = new MeshStandardMaterial({ color: '#617a44', roughness: 0.86 });
-  grassMat.userData.reflectance = [0.11, 0.22, 0.58];
   const salviaMat = new MeshStandardMaterial({ color: '#7a56b8', roughness: 0.72 });
   salviaMat.userData.reflectance = [0.62, 0.86, 0.16];
   salviaMat.userData.floralGuide = 1;
@@ -192,11 +191,16 @@ export function createGarden(software: boolean): Garden {
   const leafProto = createBroadLeaf(randomStream('garden-leaf'), 0, { rings: 18, segments: 14 });
   leafProto.castShadow = false;
 
-  const heroBase = new Vector3(-0.74, 0, 0.72);
+  const heroBase = new Vector3(-0.74, 0.5, 0.72);
   const secondBase = new Vector3(-1.32, 0, -1.55);
   const heroClump = plantRudbeckiaClump(randomStream('rudbeckia-hero'), heroBase, terracotta, soil, stemMat, leafProto, 1.05, true);
   const secondClump = plantRudbeckiaClump(randomStream('rudbeckia-second'), secondBase, terracotta, soil, stemMat, leafProto, 0.82, true);
-  scene.add(heroClump.group, secondClump.group);
+  const plinth = new Mesh(new LatheGeometry([
+    new Vector2(0.28, 0), new Vector2(0.28, 0.06), new Vector2(0.21, 0.09),
+    new Vector2(0.19, 0.41), new Vector2(0.28, 0.45), new Vector2(0.28, 0.5), new Vector2(0, 0.5),
+  ], 32), trim);
+  plinth.position.set(heroBase.x, 0, heroBase.z);
+  scene.add(plinth, heroClump.group, secondClump.group);
   const perches = [perchFrom(heroClump.primaryHead), perchFrom(secondClump.primaryHead)];
   const flowers = perches.map((perch) => perch.look);
   const colliders: Collider[] = [
@@ -230,14 +234,27 @@ export function createGarden(software: boolean): Garden {
   scene.add(
     createSalviaBeds(randomStream('salvia'), stemMat, salviaMat),
     createYarrowClusters(randomStream('yarrow'), stemMat, yarrowMat),
-    createGrassTufts(randomStream('grass'), grassMat),
-    createWallVines(randomStream('vines'), vineWood, leafProto, software),
+    createPlanting(),
   );
 
   // Horizontal spider web suspended between 3 arched stems growing out of webPot
   const webCenter = new Vector3(0.84, 0.92, -0.42);
   const web = createWeb(webCenter);
   scene.add(createWebStems(webCenter, webPotPos, stemMat, leafProto));
+
+  // A crown of leaves beyond the rim gives the silk a dark background.
+  const backdrop = randomStream('web-leaves');
+  for (let i = 0; i < 13; i++) {
+    const root = new Vector3(webPotPos.x - 0.12 + backdrop() * 0.24, 0.35, webPotPos.z);
+    const tip = new Vector3(0.47 + i * 0.073, 0.7 + 0.48 * backdrop(), -0.20 + 0.14 * backdrop());
+    const stem = new CatmullRomCurve3([root, root.clone().lerp(tip, 0.5).add(new Vector3(0, 0.05, 0.08)), tip]);
+    scene.add(new Mesh(new TubeGeometry(stem, 8, 0.0035, 5, false), stemMat));
+    const blade = leafProto.clone();
+    blade.rotation.set(-0.8 + backdrop(), i % 2 ? 0.12 : 3.1, (backdrop() - 0.5) * 1.2);
+    blade.position.copy(tip);
+    blade.scale.setScalar(1.2 + backdrop() * 0.6);
+    scene.add(blade);
+  }
 
   let threads = 0;
   web.forEachEdge(() => {
@@ -255,6 +272,13 @@ export function createGarden(software: boolean): Garden {
   );
   threadMesh.instanceMatrix.setUsage(35048); // DynamicDrawUsage
   threadMesh.frustumCulled = false;
+  const dew = new InstancedMesh(
+    new SphereGeometry(1, 12, 8),
+    new MeshStandardMaterial({ color: '#bdddd9', roughness: 0.09, metalness: 0.36, transparent: true, opacity: 0.74 }),
+    48,
+  );
+  dew.frustumCulled = false;
+  scene.add(dew);
   scene.add(threadMesh);
 
   const dome = createPolarizationDome(sun);
@@ -272,9 +296,19 @@ export function createGarden(software: boolean): Garden {
   moteGeometry.setAttribute('position', new BufferAttribute(motePositions, 3));
   const motes = new Points(
     moteGeometry,
-    new PointsMaterial({ color: '#ffe6b8', size: 0.014, transparent: true, opacity: 0.58, depthWrite: false }),
+    new PointsMaterial({ color: '#ffe6b8', size: 0.006, transparent: true, opacity: 0.52, depthWrite: false }),
   );
   scene.add(motes);
+
+  const shade = reliefTexture({ width: 64, height: 64 }, (x, y) =>
+    1 - Math.min(1, Math.hypot(x - 0.5, y - 0.5) * 2) ** 1.3);
+  const contact = new MeshBasicMaterial({ color: '#120f0a', alphaMap: shade, transparent: true, opacity: 0.9, depthWrite: false });
+  for (const {x, z, radius} of colliders) {
+    const shadow = new Mesh(new PlaneGeometry(radius * 3, radius * 2.4), contact);
+    shadow.rotation.x = -Math.PI / 2;
+    shadow.position.set(x + 0.055, 0.002, z - 0.04);
+    scene.add(shadow);
+  }
 
   const uvPetals = bindSensoryMaterials(scene);
   const bounds: YardBounds = { minX: -2.3, maxX: 2.3, minZ: -3.75, maxZ: 2.7 };
@@ -291,11 +325,12 @@ export function createGarden(software: boolean): Garden {
     actors,
     uvPetals,
     dome,
-    update(time, dt, reduced, species, spiderNode, showSignals, camera): void {
+    update(time, dt, reduced, species, spiderNode, showSignals, camera, replayBee): void {
+      sensoryUniforms.uGardenTime.value = time;
       const phase = flyPhase(time);
       if (!reduced) web.step(dt, time, species === 'spider' ? spiderNode : web.hub, phase, false);
       const flyPoint = web.copyPosition(web.nodeAt(web.flyRadial, web.flyRing), A);
-      actors.update(time, species, flowers[0], windowPoint, flyPoint, reduced);
+      actors.update(time, species, flowers[0], windowPoint, flyPoint, reduced, replayBee);
       if (species !== 'spider') {
         web.copyPosition(web.hub, actors.spider.position);
         actors.spider.position.y += 0.004;
@@ -304,27 +339,38 @@ export function createGarden(software: boolean): Garden {
       const gust = reduced ? 0 : windStrength(time);
       const signals = showSignals || species === 'spider';
       threadMaterial.opacity = signals ? 0.96 : 0.78;
-      writeThreads(threadMesh, web, signals, species, phase, time);
+      writeThreads(threadMesh, web, signals, species, phase, time, camera.position);
+      dew.visible = species === 'spider';
+      if (dew.visible) {
+        for (let i = 0; i < dew.count; i++) {
+          const node = web.nodeAt((i * 7) % web.radials, 1 + (i * 13 + Math.floor(i / 5)) % web.rings);
+          web.copyPosition(node, A);
+          const radius = 0.00017 + 0.0003 * Math.sin(i * 7.74) ** 4;
+          MATRIX.makeScale(radius, radius * 1.12, radius).setPosition(A);
+          dew.setMatrixAt(i, MATRIX);
+        }
+        dew.instanceMatrix.needsUpdate = true;
+      }
       writeMotes(motePositions, moteSeeds, time, gust);
       moteGeometry.attributes.position.needsUpdate = true;
 
       const fog = scene.fog;
       if (fog instanceof Fog) {
         if (species === 'spider') {
-          fog.near = 0.22;
-          fog.far = 1.9;
-          fog.color.set('#b8ae9f');
+          fog.near = 0.15;
+          fog.far = 1.0;
+          fog.color.set('#425754');
         } else if (species === 'bee') {
-          fog.near = 4.4;
-          fog.far = 12;
-          fog.color.set('#7f947c');
+          fog.near = 0.65;
+          fog.far = 8.0;
+          fog.color.set('#728690');
         } else {
-          fog.near = 8.5;
-          fog.far = 26;
-          fog.color.set('#f0c09a');
+          fog.near = 0.95;
+          fog.far = 14.0;
+          fog.color.set('#91a69d');
         }
       }
-      dome.follow(camera.position, camera.far, sun);
+      dome.follow(camera.position, camera.far, sun, species === 'spider');
     },
   };
 }
@@ -336,9 +382,10 @@ function writeThreads(
   species: Species,
   phase: FlyPhase,
   time: number,
+  eye: Vector3,
 ): void {
   const echo = web.echo();
-  const baseRadiusScale = species === 'spider' ? 1.0 : signals ? 3.8 : 2.1;
+  const baseRadiusScale = signals ? 3.8 : 2.1;
   const ripplePulse = 0.5 + 0.5 * Math.sin(time * 9.5);
   web.forEachEdge((a, b, index) => {
     web.copyPosition(a, A);
@@ -351,20 +398,24 @@ function writeThreads(
     const wave = Math.max(web.displacement(a), web.displacement(b));
     const radial = web.radialOf(a);
     const isFlyRadial = radial === web.flyRadial || web.radialOf(b) === web.flyRadial;
-    const waveBoost = signals ? 1 + Math.min(2.2, wave * 340) : 1;
-    const thickness = baseRadiusScale * waveBoost;
+    const waveBoost = signals ? 1 + Math.min(1.35, wave * 145) : 1;
+    const scale = species === 'spider' ? 0.46 + Math.min(1.25, MID.distanceTo(eye) * 12) : baseRadiusScale;
+    const thickness = scale * waveBoost;
     SCALE.set(thickness, length, thickness);
     MATRIX.compose(MID, QUAT, SCALE);
     mesh.setMatrixAt(index, MATRIX);
 
-    if (signals && echo === 'strong' && (isFlyRadial || radial < 0)) {
+    const pulse = signals ? web.pulse(a) : 0;
+    if (pulse > 0.1) {
+      SIGNAL.set('#62fbf5').multiplyScalar(0.65 + pulse);
+    } else if (signals && echo === 'strong' && (isFlyRadial || radial < 0)) {
       SIGNAL.set('#ffae38');
     } else if (signals && (phase === 'caught' || phase === 'still') && isFlyRadial) {
       SIGNAL.set(phase === 'caught' ? (ripplePulse > 0.4 ? '#ffbe48' : '#42f5d8') : '#f2c46d');
     } else if (signals && wave > 0.00055) {
       SIGNAL.set('#3cf2d6');
     } else if (signals) {
-      SIGNAL.set('#b8ede4');
+      SIGNAL.set('#b8ddd7').multiplyScalar(0.74 + 0.23 * Math.sin(index * 34.1));
     } else {
       SIGNAL.set('#fff5e2');
     }
@@ -406,7 +457,7 @@ function plantRudbeckiaClump(
 
   let primaryHead: Object3D | null = null;
   for (const spec of specs) {
-    const head = createRudbeckiaHead(random, guided);
+    const head = createRudbeckiaHead(random, guided, primaryHead !== null);
     if (!primaryHead) primaryHead = head.root;
     head.root.position.copy(spec.offset);
     head.root.scale.setScalar(spec.headScale);
@@ -416,9 +467,18 @@ function plantRudbeckiaClump(
       new Vector3(spec.offset.x * 0.55, 0.34 * scale + (spec.offset.y - 0.34 * scale) * 0.55, spec.offset.z * 0.45),
       spec.offset.clone().add(new Vector3(0, -0.02, 0)),
     ]);
-    const stem = new Mesh(new TubeGeometry(stemCurve, 10, 0.0085 * scale, 6, false), stemMat);
+    const stem = new Mesh(new TubeGeometry(stemCurve, 10, 0.0042 * scale, 8, false), stemMat);
     stem.castShadow = true;
     group.add(stem, head.root);
+    for (let i = 0; i < 3; i++) {
+      const leaf = leafProto.clone();
+      leaf.position.copy(stemCurve.getPoint(0.32 + 0.18 * i));
+      leaf.rotation.set(-Math.PI / 2, 0, 0);
+      leaf.rotateOnWorldAxis(UP, i * 2.4 + spec.offset.x * 9);
+      leaf.rotateY(-0.32 - i * 0.1);
+      leaf.scale.setScalar(scale * (1.02 - 0.15 * i));
+      group.add(leaf);
+    }
   }
 
   if (!primaryHead) throw new Error('A rudbeckia clump needs a primary head');
@@ -434,7 +494,8 @@ function perchFrom(head: Object3D): FlowerPerch {
   const up = new Vector3(0, 1, 0);
   head.getWorldPosition(look);
   up.transformDirection(head.matrixWorld).normalize();
-  return { look, eye: look.clone().addScaledVector(up, PERCH_CLEARANCE), up };
+  const contact = head.localToWorld(new Vector3(0, DISK_HEIGHT, 0));
+  return { look, eye: look.clone().addScaledVector(up, PERCH_CLEARANCE), contact, up };
 }
 
 function addBasalRosette(parent: Group, leafProto: Object3D, count: number, scale: number, y: number): void {
@@ -578,95 +639,13 @@ function createYarrowClusters(random: () => number, stemMat: MeshStandardMateria
   return group;
 }
 
-function createGrassTufts(random: () => number, grassMat: MeshStandardMaterial): Group {
-  const group = new Group();
-  const tufts: ReadonlyArray<readonly [number, number]> = [
-    [-1.15, 1.15],
-    [-1.35, -0.82],
-    [-0.95, -2.15],
-    [1.05, 0.25],
-    [1.45, -0.95],
-    [1.12, -2.05],
-    [-1.85, 1.45],
-    [1.82, 0.85],
-  ];
-  const bladesPerTuft = 12;
-  const blades = new InstancedMesh(new CylinderGeometry(0.0015, 0.014, 0.34, 4), grassMat, tufts.length * bladesPerTuft);
-  let idx = 0;
-  for (const [tx, tz] of tufts) {
-    for (let i = 0; i < bladesPerTuft; i += 1) {
-      const a = (i / bladesPerTuft) * Math.PI * 2 + random() * 0.35;
-      const h = 0.22 + random() * 0.24;
-      const splay = 0.28 + random() * 0.38;
-      QUAT.setFromAxisAngle(UP, a);
-      const bend = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), splay);
-      QUAT.multiply(bend);
-      MID.set(tx + Math.cos(a) * 0.04, h * 0.42, tz + Math.sin(a) * 0.04);
-      SCALE.set(1, h / 0.34, 1);
-      MATRIX.compose(MID, QUAT, SCALE);
-      blades.setMatrixAt(idx++, MATRIX);
-    }
-  }
-  group.add(blades);
-  return group;
-}
-
-function createWallVines(
-  random: () => number,
-  vineWood: MeshStandardMaterial,
-  leafProto: Object3D,
-  software: boolean,
-): Group {
-  const group = new Group();
-  // Woody runners anchored directly along the back wall arch and left/right walls
-  const runners: readonly CatmullRomCurve3[] = [
-    new CatmullRomCurve3([
-      new Vector3(-1.4, 0.1, -3.98),
-      new Vector3(-1.15, 1.5, -3.96),
-      new Vector3(-0.35, 2.28, -3.96),
-      new Vector3(0.85, 2.34, -3.96),
-      new Vector3(1.85, 2.05, -3.96),
-      new Vector3(2.45, 1.25, -3.96),
-    ]),
-    new CatmullRomCurve3([
-      new Vector3(-2.54, 0.1, 1.2),
-      new Vector3(-2.52, 1.35, 0.4),
-      new Vector3(-2.52, 2.15, -0.9),
-      new Vector3(-2.52, 2.32, -2.5),
-      new Vector3(-2.1, 2.42, -3.92),
-    ]),
-    new CatmullRomCurve3([
-      new Vector3(2.54, 0.1, 0.6),
-      new Vector3(2.52, 1.45, -0.4),
-      new Vector3(2.52, 2.2, -1.8),
-      new Vector3(2.45, 2.38, -3.6),
-    ]),
-  ];
-
-  const leafCountPerRunner = software ? 16 : 26;
-  for (const curve of runners) {
-    const branch = new Mesh(new TubeGeometry(curve, 18, 0.018, 5, false), vineWood);
-    group.add(branch);
-    for (let i = 0; i < leafCountPerRunner; i += 1) {
-      const t = 0.08 + (i / (leafCountPerRunner - 1)) * 0.88;
-      const pt = curve.getPoint(t);
-      const leaf = leafProto.clone();
-      leaf.position.copy(pt).add(new Vector3((random() - 0.5) * 0.18, (random() - 0.5) * 0.16, (random() - 0.5) * 0.14));
-      leaf.rotation.set(-0.75 + (random() - 0.5) * 0.7, random() * Math.PI * 2, (random() - 0.5) * 0.5);
-      leaf.scale.setScalar(1.15 + random() * 0.85);
-      group.add(leaf);
-    }
-  }
-  return group;
-}
-
 function plasterMaterial(): MeshStandardMaterial {
   const random = randomStream('plaster-warm');
   const fine = tileableNoise(random, 12);
   const broad = tileableNoise(random, 4);
-  const peach = rgb('#e8ba98');
-  const warm = rgb('#f2cfb2');
-  const shade = rgb('#c78d70');
+  const peach = rgb('#bdba9f');
+  const warm = rgb('#ece4c9');
+  const shade = rgb('#918b6a');
   const albedo = colorTexture({ width: 192, height: 192 }, (s, t) => {
     const blot = broad(s, t);
     const base = mixRgb(peach, blot > 0.58 ? warm : shade, Math.abs(blot - 0.5) * 0.9);
@@ -682,9 +661,9 @@ function tileMaterial(): MeshStandardMaterial {
   const random = randomStream('courtyard-tile');
   const noise = tileableNoise(random, 14);
   const warmNoise = tileableNoise(random, 5);
-  const grout = rgb('#9c846f');
-  const clay = rgb('#dbb998');
-  const aged = rgb('#c29876');
+  const grout = rgb('#656459');
+  const clay = rgb('#a99f89');
+  const aged = rgb('#68695e');
   const albedo = colorTexture({ width: 256, height: 256 }, (s, t) => {
     const edge = Math.min(s % 0.25, t % 0.25, 0.25 - (s % 0.25), 0.25 - (t % 0.25));
     if (edge < 0.008) return grout;
@@ -708,9 +687,9 @@ function brickMaterial(): MeshStandardMaterial {
   const random = randomStream('brick-path');
   const noise = tileableNoise(random, 8);
   const wear = tileableNoise(random, 4);
-  const clay = rgb('#c4744c');
-  const worn = rgb('#8a4e3b');
-  const grout = rgb('#5b4638');
+  const clay = rgb('#9c8371');
+  const worn = rgb('#684b42');
+  const grout = rgb('#554e41');
   const albedo = colorTexture({ width: 256, height: 512 }, (s, t) => {
     const row = t + (Math.floor(s * 2) % 2) * 0.09;
     const brickEdge = Math.min(s % 0.5, 0.5 - (s % 0.5), row % 0.18, 0.18 - (row % 0.18));

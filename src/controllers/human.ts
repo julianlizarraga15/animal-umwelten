@@ -8,14 +8,25 @@ const WISH = new Vector3();
 
 export type HumanBody = {
   readonly pose: Pose;
+  faceFlower(center: Vector3): void;
   update(dt: number, input: ControlInput, reduced: boolean): void;
 };
 
 export function createHuman(bounds: YardBounds, colliders: readonly Collider[]): HumanBody {
-  const pose = createPose('human', new Vector3(0.14, HUMAN_EYE, 2.02), 0.12, -0.18);
+  const pose = createPose('human', new Vector3(-0.50, HUMAN_EYE, 1.10), 0.555, -0.46);
   let crouching = false;
   return {
     pose,
+    faceFlower(center): void {
+      crouching = center.y < (HUMAN_EYE + HUMAN_CROUCH) / 2;
+      pose.position.set(center.x + 0.22, crouching ? HUMAN_CROUCH : HUMAN_EYE, center.z + 0.36);
+      resolveCollisions(pose.position, bounds, colliders);
+      const dx = pose.position.x - center.x;
+      const dz = pose.position.z - center.z;
+      pose.yaw = Math.atan2(dx, dz);
+      pose.pitch = Math.atan2(center.y - pose.position.y, Math.hypot(dx, dz)) - 0.06;
+      pose.focus = pose.position.distanceTo(center);
+    },
     update(dt: number, input: ControlInput, reduced: boolean): void {
       const look = input.consumeLook();
       pose.yaw -= look.yaw;

@@ -15,6 +15,7 @@ import { TRANSITION_SECONDS } from '../world/scale';
 import { createTimeline, flyPhase, leafEnergy } from '../world/timeline';
 import { windAt, windStrength } from '../world/wind';
 import { createBee } from './bee';
+import { createFlightReplay } from './flight-replay';
 import { createHuman } from './human';
 import { ControlInput } from './input';
 import { copyPose, createPose, mixPose, type Pose } from './pose';
@@ -69,6 +70,7 @@ function mount(viewport: HTMLElement, errorMessage: HTMLElement): void {
   const input = new ControlInput();
   const human = createHuman(garden.bounds, garden.colliders);
   const bee = createBee(garden.perches);
+  const replay = createFlightReplay();
   const spider = createSpider(garden.web);
   const camera = new PerspectiveCamera(56, 1, 0.03, 32);
   const rendered = createPose('human', human.pose.position, human.pose.yaw, human.pose.pitch);
@@ -90,25 +92,45 @@ function mount(viewport: HTMLElement, errorMessage: HTMLElement): void {
   let clock = performance.now();
   let previous = clock;
   let frameMs = 16;
+  let flightTime = 0;
   let focused = document.hasFocus();
 
   const actions: HudActions = {
     setSpecies(next: Species): void {
       if (!contextAvailable) return;
+      exitReplay();
+      if (currentSpecies() !== next) replay.stop();
       beginSpecies(next);
     },
     rewind(): void {
       if (!contextAvailable) return;
+      exitReplay();
+      replay.stop();
       timeline.rewind();
       garden.web.reset(timeline.time, flyPhase(timeline.time));
     },
     scrub(time: number): void {
       if (!contextAvailable) return;
+      exitReplay();
+      replay.stop();
       timeline.scrub(time);
       garden.web.reset(timeline.time, flyPhase(timeline.time));
     },
+    revisit(): void {
+      const start = replay.flightStart;
+      if (!contextAvailable || start === undefined || !bee.perch || currentSpecies() !== 'human') return;
+      human.faceFlower(bee.perch.look);
+      actions.scrub(start);
+    },
+    replay(): void {
+      if (!contextAvailable || (!bee.landed && replay.status === 'off')) return;
+      if (!replay.start(camera.aspect, reducedNow())) return;
+      if (document.pointerLockElement) document.exitPointerLock();
+      phase = { kind: 'explore', species: 'human' };
+      lens = false;
+    },
     toggleLayers(): void {
-      if (currentSpecies() === 'human') layers = !layers;
+      if (replay.status === 'off' && currentSpecies() === 'human') layers = !layers;
     },
     setLens(held: boolean): void {
       lens = held && currentSpecies() === 'bee';
@@ -124,14 +146,14 @@ function mount(viewport: HTMLElement, errorMessage: HTMLElement): void {
       if (currentSpecies() === 'bee') input.requestLand();
     },
     crouch(): void {
-      if (currentSpecies() === 'human') input.requestCrouchToggle();
+      if (replay.status === 'off' && currentSpecies() === 'human') input.requestCrouchToggle();
     },
   };
   const hud = bindHud(canvas, input, actions);
 
   const unlock = (event: Event): void => {
     const target = event.target;
-    if (target instanceof HTMLElement && target.id === 'mute') return;
+    if (target instanceof Element && target.closest('#mute')) return;
     if (event instanceof KeyboardEvent && event.code === 'KeyM') return;
     audio.unlock();
   };
@@ -178,6 +200,16 @@ function mount(viewport: HTMLElement, errorMessage: HTMLElement): void {
 
   function currentSpecies(): Species {
     return phase.kind === 'explore' ? phase.species : phase.to;
+  }
+
+  function exitReplay(): void {
+    if (replay.status === 'off') return;
+    replay.stop();
+    input.drainEdges();
+    input.forward = 0;
+    input.strafe = 0;
+    input.setLift(0);
+    copyPose(human.pose, rendered);
   }
 
   function beginSpecies(next: Species): void {
@@ -229,6 +261,8 @@ function mount(viewport: HTMLElement, errorMessage: HTMLElement): void {
 
   function step(dt: number, reduced: boolean): void {
     const species = currentSpecies();
+    const watching = replay.status !== 'off';
+    const showLayers = layers && species === 'human' && !watching;
     const rate = reduced ? 0 : 1;
     if (timeline.advance(dt * rate)) garden.web.reset(timeline.time, flyPhase(timeline.time));
     const phaseName = flyPhase(timeline.time);
@@ -242,14 +276,27 @@ function mount(viewport: HTMLElement, errorMessage: HTMLElement): void {
         mixPose(transitionFrom, embodiedPose(), progress, rendered);
       }
     }
-    if (phase.kind === 'explore') {
+    if (watching) {
+      input.drainEdges();
+      replay.step(dt, reduced, camera.aspect);
+      copyPose(replay.camera, rendered);
+    } else if (phase.kind === 'explore') {
       switch (phase.species) {
-        case 'human':
+        case 'human': {
           human.update(dt, input, reduced);
+          const eye = human.pose;
+          const focus = flowerPlane(eye.position, eye.yaw, eye.pitch, garden.flowers, true);
+          eye.focus += (focus - eye.focus) * (reduced ? 1 : 1 - Math.exp(-dt * 6));
           break;
-        case 'bee':
+        }
+        case 'bee': {
+          const wasLanded = bee.landed;
+          replay.record(bee, flightTime, wasLanded, reduced, timeline.time);
           bee.update(dt, input, timeline.time, garden.perches, garden.bounds, reduced);
+          flightTime += dt;
+          replay.record(bee, flightTime, wasLanded, reduced, timeline.time);
           break;
+        }
         case 'spider': {
           const plucked = spider.update(dt, input, phaseName, reduced);
           if (plucked) {
@@ -273,11 +320,12 @@ function mount(viewport: HTMLElement, errorMessage: HTMLElement): void {
     }
     const beeFeel = species === 'bee' && phase.kind === 'explore' && !reduced ? bee : null;
     applyCamera(camera, rendered, beeFeel);
-    garden.update(timeline.time, dt, reduced, species, spider.node(), layers && species === 'human', camera);
+    const recordedBee = watching ? replay.actor : species === 'bee' ? undefined : replay.inGarden(timeline.time, reduced);
+    garden.update(timeline.time, dt, reduced, species, spider.node(), showLayers, camera, recordedBee);
     const beeVision = visionAmount(phase, lens);
     sensoryUniforms.uBeeVision.value = beeVision;
     sensoryUniforms.uHumanLens.value = lens && species === 'bee' ? 1 : 0;
-    sensoryUniforms.uLayers.value = layers && species === 'human' && !lens ? 1 : 0;
+    sensoryUniforms.uLayers.value = showLayers && !lens ? 1 : 0;
     const embodiedBee = beeVision * (1 - sensoryUniforms.uHumanLens.value);
     sensoryUniforms.uAirspeed.value = embodiedBee > 0.05 && !reduced ? Math.min(1, bee.airspeed / 2.2) * embodiedBee : 0;
     if (species === 'bee') {
@@ -285,7 +333,7 @@ function mount(viewport: HTMLElement, errorMessage: HTMLElement): void {
       const follow = reduced ? 18 : 3.2;
       flowerFocus += (goal - flowerFocus) * (1 - Math.exp(-dt * follow));
     }
-    const showSky = (beeVision > 0.05 || (layers && species === 'human')) && sensoryUniforms.uHumanLens.value < 0.5;
+    const showSky = (beeVision > 0.05 || showLayers) && sensoryUniforms.uHumanLens.value < 0.5;
     const lookUp = Math.min(1, Math.max(0, (rendered.pitch - 0.04) / 0.95));
     garden.dome.setVisibility(showSky ? 0.12 + lookUp * 0.72 : 0);
     windAt(timeline.time, rendered.position, gust);
@@ -322,7 +370,7 @@ function mount(viewport: HTMLElement, errorMessage: HTMLElement): void {
 
   function renderFrame(): void {
     const width = window.innerWidth;
-    const dofScale = width < 800 ? 0.35 : 1;
+    const dofScale = width < 800 ? 0.85 : 1;
     const beeTint = sensoryUniforms.uBeeVision.value * (1 - sensoryUniforms.uHumanLens.value);
     const viewing = currentSpecies();
     const focus = viewing === 'bee' ? flowerFocus : rendered.focus;
@@ -337,7 +385,10 @@ function mount(viewport: HTMLElement, errorMessage: HTMLElement): void {
       species,
       phase: phaseKind,
       time: timeline.time,
-      layers,
+      layers: layers && replay.status === 'off',
+      replay: replay.status,
+      flightStart: replay.flightStart,
+      replayAvailable: species === 'bee' && phaseKind === 'explore' && bee.landed && replay.available,
       lens: lens && species === 'bee',
       landed: bee.landed,
       audio: audio.state,
@@ -346,6 +397,7 @@ function mount(viewport: HTMLElement, errorMessage: HTMLElement): void {
       touch: touchNow(),
       enabled: contextAvailable,
     });
+    document.body.dataset.replay = replay.status;
     document.body.dataset.timeline = timeline.time.toFixed(2);
     document.body.dataset.fly = flyPhase(timeline.time);
     document.body.dataset.landed = String(bee.landed);
@@ -367,7 +419,16 @@ function mount(viewport: HTMLElement, errorMessage: HTMLElement): void {
     canvas.dataset.geometries = String(renderer.info.memory.geometries);
     canvas.dataset.textures = String(renderer.info.memory.textures);
     canvas.dataset.ready = contextAvailable ? 'true' : 'false';
-    canvas.setAttribute('aria-label', ariaLabel(species));
+    if (species === 'bee' || !replay.available) {
+      delete canvas.dataset.beePosition;
+    } else {
+      canvas.dataset.beePosition = garden.actors.bee.position.toArray().map((value) => value.toFixed(4)).join(',');
+    }
+    if (replay.status === 'off') {
+      canvas.setAttribute('aria-label', ariaLabel(species));
+    } else {
+      canvas.setAttribute('aria-label', 'Repetición del vuelo de la abeja vista junto a la flor.');
+    }
   }
 
   resize();
@@ -377,7 +438,7 @@ function mount(viewport: HTMLElement, errorMessage: HTMLElement): void {
 const FLOWER_AHEAD = 0.2;
 const FLOWER_MID_PLANE = 0.45;
 
-function flowerPlane(position: Vector3, yaw: number, pitch: number, flowers: readonly Vector3[]): number {
+function flowerPlane(position: Vector3, yaw: number, pitch: number, flowers: readonly Vector3[], walking = false): number {
   const cp = Math.cos(pitch);
   const forwardX = -Math.sin(yaw) * cp;
   const forwardY = Math.sin(pitch);
@@ -390,9 +451,10 @@ function flowerPlane(position: Vector3, yaw: number, pitch: number, flowers: rea
     const distance = Math.hypot(dx, dy, dz);
     if (distance < 1e-4) continue;
     const ahead = (dx * forwardX + dy * forwardY + dz * forwardZ) / distance;
-    if (ahead < FLOWER_AHEAD) continue;
+    if (ahead < (walking ? 0.87 : FLOWER_AHEAD)) continue;
     if (distance < best) best = distance;
   }
+  if (walking) return Math.min(2.25, best);
   if (!Number.isFinite(best)) return FLOWER_MID_PLANE;
   return Math.min(0.58, Math.max(0.045, best));
 }

@@ -32,6 +32,7 @@ const REDUCED_HOP = 0.12;
 export type BeeBody = {
   readonly pose: Pose;
   landed: boolean;
+  readonly perch: FlowerPerch | null;
   thrust: number;
   readonly effort: number;
   readonly airspeed: number;
@@ -97,6 +98,9 @@ export function createBee(perches: readonly FlowerPerch[]): BeeBody {
     pose,
     get landed() {
       return landed;
+    },
+    get perch() {
+      return landed ? active : null;
     },
     set landed(next: boolean) {
       landed = next;
@@ -220,14 +224,17 @@ export function createBee(perches: readonly FlowerPerch[]): BeeBody {
 function choosePerch(pose: Pose, perches: readonly FlowerPerch[]): FlowerPerch | null {
   heading(pose, FORWARD, RIGHT);
   let best: FlowerPerch | null = null;
-  let bestAngle = GATE_ANGLE;
+  let bestMiss = Infinity;
   for (const perch of perches) {
     WISH.copy(perch.look).sub(pose.position);
     const distance = WISH.length();
     const angle = distance <= 1e-5 ? 0 : Math.acos(clamp(FORWARD.dot(WISH.multiplyScalar(1 / distance)), -1, 1));
-    if (angle > bestAngle) continue;
+    if (angle > GATE_ANGLE) continue;
+    // Aim at the whole bloom. A nearby petal can overlap a distant disk.
+    const miss = Math.max(0, angle - Math.atan2(0.055, distance));
+    if (miss >= bestMiss) continue;
     best = perch;
-    bestAngle = angle;
+    bestMiss = miss;
   }
   return best;
 }

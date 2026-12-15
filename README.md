@@ -45,9 +45,25 @@ Humano / Abeja / Araña buttons). R rewinds the shared minute. As the bee, W
 thrusts, Space climbs, X descends, F lands, and holding Tab blends back to
 human color. As the spider, W and S move along silk, A and D change radial, and
 Space plucks. "Capas del jardín" overlays the translated signals on the human
-view. "¿Qué es real y qué es traducción?" opens the evidence drawer. The first
+view. **Notas de campo** opens the evidence drawer. The first
 gesture unlocks sound; "Sonido" mutes it. Reduced motion snaps body changes and
 holds the minute. Narrow screens show touch buttons instead of the keyboard hint.
+
+### Watch your landing
+
+Choose **Abeja**, tap D and then A to make a small correction, and press F
+while facing the flower. Choose **Ver mi vuelo** to watch the final approach
+through a human lens. Choose **Humano** to resume walking. Tap the gold
+diamond above the clock to see the same approach from a human viewpoint
+beside the flower. The spider shares this timeline too. The last three seconds
+stay in memory until takeoff. Reduced motion shows a still under
+**Ver aterrizaje** and keeps the garden clock paused.
+
+### Open offline
+
+Run `npm run build:offline` and open `dist/Umwelt.html` in a WebGL2 browser.
+The garden runs locally. The scientific references link to external sites.
+A regular build replaces the contents of `dist/`.
 
 ## Check the application
 
@@ -65,14 +81,18 @@ For the automated browser check, install Chromium once, then run the check.
 ```sh
 npx playwright install chromium
 npm run check:browser
+npm run check:replay
 ```
 
-The check uses the production build, launches a temporary preview server on port
+The browser check uses the production build, launches a temporary preview server on port
 4174, and writes screenshots, a recording, and metadata to `test-results/patio/`
 (preserving `test-results/flower/` as historical baseline evidence).
 On Linux, Playwright may also need system libraries installed with
 `npx playwright install-deps chromium`. Browser rendering in automated checks uses
 software WebGL. This does not establish hardware performance or educational value.
+
+The replay check uses the same build on port 4186. It compares a recorded
+turn with the bee’s path, including a landing across the minute boundary.
 
 ## Science and limits
 

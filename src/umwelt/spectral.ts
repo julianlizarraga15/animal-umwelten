@@ -1,7 +1,11 @@
 import { Color, Mesh, MeshStandardMaterial, Object3D, Vector3 } from 'three';
 
+import { canopyLight, DAYLIGHT } from '../world/daylight';
+
 export const sensoryUniforms = {
   uBeeVision: { value: 0 },
+  uGardenTime: { value: 0 },
+  uCanopy: { value: canopyLight() },
   uHumanLens: { value: 0 },
   uLayers: { value: 0 },
   /** 0 when hovering or landed, 1 near burst speed. Gates optic-flow edges. */
@@ -133,6 +137,23 @@ function attach(material: MeshStandardMaterial, guided: boolean): void {
   const earlier = material.onBeforeCompile.bind(material);
   material.onBeforeCompile = (shader, renderer) => {
     earlier(shader, renderer);
+    shader.uniforms.uGardenTime = sensoryUniforms.uGardenTime;
+    shader.uniforms.uCanopy = sensoryUniforms.uCanopy;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vGardenPosition;')
+      .replace('#include <project_vertex>', `#include <project_vertex>
+        vec4 gardenPoint = vec4(transformed, 1.0);
+        #ifdef USE_INSTANCING
+          gardenPoint = instanceMatrix * gardenPoint;
+        #endif
+        vGardenPosition = (modelMatrix * gardenPoint).xyz;`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>\n${DAYLIGHT}`)
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+        float lightPatch = sunlight(vGardenPosition);
+        reflectedLight.directDiffuse *= lightPatch;
+        reflectedLight.directSpecular *= lightPatch;
+        reflectedLight.indirectDiffuse *= mix(0.48, 1.0, smoothstep(0.0, 0.75, vGardenPosition.y));`);
     shader.uniforms.uBeeVision = sensoryUniforms.uBeeVision;
     shader.uniforms.uHumanLens = sensoryUniforms.uHumanLens;
     shader.uniforms.uLayers = sensoryUniforms.uLayers;
